@@ -10,7 +10,7 @@
   var TODOS = '__todos';
   var COLORES = ['#3E128C', '#E8772A', '#6A2BD9', '#AC8AE3', '#C25A12', '#1C063F', '#CDB8EF', '#F2A36B', '#8E879F'];
   var PLANTILLAS = {
-    resumen:  { dim: ['mes', 'plataforma'], met: ['impresiones', 'clics', 'inversion', 'conversiones', 'leads', 'sesiones', 'ctr', 'cpl'], periodo: 'este_anio', pla: [] },
+    resumen:  { vista: 'scorecard', dim: [], met: [], periodo: 'mes_pasado', pla: [], comparar: 'anterior' }, // resumen mensual tipo scorecard
     campanas: { dim: ['plataforma', 'campana'], met: ['impresiones', 'clics', 'ctr', 'inversion', 'cpc', 'conversiones', 'cpa', 'leads', 'cpl'], periodo: 'ultimos_30', pla: ['Google Ads', 'LinkedIn Ads'], comparar: 'anterior' },
     embudo:   { dim: ['semana'], met: ['sesiones', 'conversiones', 'leads', 'negocios_creados', 'negocios_ganados', 'valor_negocios'], periodo: 'ultimos_90', pla: ['Google Analytics', 'HubSpot'] },
     organico: { dim: ['semana'], met: ['impresiones', 'clics', 'interacciones', 'tasa_interaccion', 'seguidores_nuevos'], periodo: 'ultimos_90', pla: ['LinkedIn'] },
@@ -249,7 +249,8 @@
       periodo: $('periodo').value, desde: $('desde').value, hasta: $('hasta').value,
       comparar: $('comparar').value, dimensiones: sel.dim.slice(), metricas: sel.met.slice(),
       filtroCampana: $('filtro').value.trim(),
-      grafico: { tipo: $('chartTipo').value, metrica: colM ? colM.dataset.metrica : '' }
+      grafico: { tipo: $('chartTipo').value, metrica: colM ? colM.dataset.metrica : '' },
+      vista: modo === 'scorecard' ? 'scorecard' : undefined
     };
   }
 
@@ -257,6 +258,7 @@
     var validos = function (arr, lista) { return (arr || []).filter(function (x) { return lista.indexOf(x) !== -1; }); };
     var ids = OP.clientes.map(function (x) { return x.id; });
     var cli = validos(c.clientes, ids);
+    modo = c.vista === 'scorecard' ? 'scorecard' : 'consulta';
     $('cliente').value = cli.length === 1 ? cli[0] : (OP.clientes.length > 1 ? TODOS : ids[0]);
     sel.pla = validos(c.plataformas, OP.plataformas);
     sel.dim = validos(c.dimensiones, OP.dimensiones.map(function (x) { return x.id; }));
@@ -274,6 +276,7 @@
   /* ================= Consulta ================= */
 
   function consultar() {
+    if (modo === 'scorecard') { consultarScorecard(); return; }
     var cfg = cfgActual();
     if (!cfg.metricas.length) { toast('Elige al menos una métrica.'); return; }
     if (cfg.periodo === 'personalizado' && (!cfg.desde || !cfg.hasta || cfg.desde > cfg.hasta)) { toast('Revisa las fechas: "desde" debe ser anterior a "hasta".'); return; }
@@ -351,6 +354,7 @@
       (res.comparacion ? ' · comparado con ' + res.comparacion.inicio + ' al ' + res.comparacion.fin : '');
     $('avisos').innerHTML = res.avisos.map(function (a) { return '<div class="aviso">' + esc(a) + '</div>'; }).join('');
 
+    $('scorecard').classList.add('hidden'); $('scorecard').innerHTML = '';
     var hayDatos = res.filas.length > 0;
     $('vacio').classList.toggle('hidden', hayDatos);
     ['btnGuardar', 'btnLink', 'btnCsv', 'btnPdf'].forEach(function (b) { $(b).disabled = !hayDatos; });
@@ -525,7 +529,7 @@
   function puedeEditar() { return !!(ultimo && ultimo.res.puedeEditarNarrativa); }
 
   function pintarNarrativas() {
-    var hayDatos = ultimo && ultimo.res.filas.length > 0;
+    var hayDatos = !!ultimo && (!!ultimo.sc || ultimo.res.filas.length > 0);
     var nars = (ultimo && ultimo.res.narrativas) || {};
     $('narResumenCard').classList.toggle('hidden', !hayDatos || (!nars.resumen && !puedeEditar()));
     document.querySelectorAll('.nar').forEach(function (el) { pintarNarrativa(el, el.dataset.sec); });
@@ -561,7 +565,7 @@
       if (b) b.addEventListener('click', function () { editando[sec] = n.texto; pintarNarrativa(el, sec); });
       return;
     }
-    if (puedeEditar() && ultimo.res.filas.length) {
+    if (puedeEditar() && (ultimo.sc || ultimo.res.filas.length)) {
       el.innerHTML = '<button class="nar-empty"><i data-lucide="pen-line"></i>' + esc(SECCIONES[sec].vacio) + '</button>';
       el.querySelector('button').addEventListener('click', function () { editando[sec] = ''; pintarNarrativa(el, sec); });
       iconos();
@@ -586,6 +590,7 @@
 
   /** Borrador automático a partir de los números en pantalla. Es un punto de partida: el equipo lo edita. */
   function borrador(sec) {
+    if (ultimo.sc) return borradorScorecard();
     var cfg = ultimo.cfg, res = ultimo.res, cols = columnas(res, cfg), nd = res.nDimensiones;
     var mets = cols.filter(function (c) { return c.rol === 'act'; });
     var tot = filaTotales(res) || [];
@@ -651,6 +656,199 @@
   }
 
 
+  /* ================= Resumen mensual (scorecard) =================
+   * Arma el informe mensual por secciones, como el scorecard de Supermetrics:
+   * una fila por KPI con valor, variación contra el periodo anterior y nota,
+   * más las tablas de detalle (páginas, referencias, blog).
+   * Cada sección es una consulta normal a la API, así que no requiere cambios en Apps Script.
+   */
+  var modo = 'consulta';
+  var GAP = 'Google Analytics · Páginas';
+  var SC_SECCIONES = [
+    { id: 'crm', titulo: 'Pipeline · HubSpot', pla: ['HubSpot'], met: ['leads', 'negocios_creados', 'negocios_ganados', 'valor_negocios'],
+      notas: { leads: 'Contactos creados en el periodo (incluye importaciones masivas)' },
+      pendientes: [['MQLs', 'Fase 2 de HubSpot'], ['Negocios perdidos', 'Fase 2 de HubSpot'], ['Tasa de cierre (win rate)', 'Fase 2 de HubSpot'], ['Negocios por tipo y por etapa', 'Fase 2 de HubSpot']] },
+    { id: 'sitio', titulo: 'Sitio web · Google Analytics 4', pla: ['Google Analytics'],
+      met: ['usuarios_activos', 'sesiones', 'vistas', 'tasa_rebote', 'tiempo_prom_usuario', 'tasa_participacion'],
+      notas: { usuarios_activos: 'Total exacto del periodo, consultado directo a GA4' } },
+    { id: 'blog', titulo: 'Blog · GA4 (rutas /blog/)', pla: [GAP], filtro: '/blog/', met: ['vistas', 'usuarios_activos', 'tiempo_prom_usuario'],
+      notas: { usuarios_activos: 'Suma por página y día: quien leyó varios artículos cuenta más de una vez' },
+      pendientes: [['Porcentaje de rebote del blog', 'Requiere sesiones por página (próxima fase)']] },
+    { id: 'ads', titulo: 'Pauta · Google Ads', pla: ['Google Ads'], met: ['impresiones', 'clics', 'ctr', 'inversion', 'cpc', 'conversiones', 'cpa'] },
+    { id: 'lia', titulo: 'Pauta · LinkedIn Ads', pla: ['LinkedIn Ads'], met: ['impresiones', 'clics', 'ctr', 'inversion', 'cpc', 'leads', 'cpl'] },
+    { id: 'lio', titulo: 'LinkedIn · Página de empresa', pla: ['LinkedIn'], met: ['seguidores_nuevos', 'impresiones', 'clics', 'interacciones', 'tasa_interaccion'],
+      pendientes: [['Seguidores totales', 'Próxima fase de LinkedIn'], ['Visitas a la página y visitantes únicos', 'Próxima fase de LinkedIn']] },
+    { id: 'email', titulo: 'Email · HubSpot Marketing Email', pendiente: 'Requiere un permiso extra en la clave de HubSpot (fase 2).',
+      pendientes: [['Enviados'], ['Tasa de apertura'], ['Tasa de clics'], ['Clics sobre aperturas'], ['Tasa de bajas'], ['Rendimiento por campaña de email']] },
+    { id: 'manual', titulo: 'Datos manuales', pendiente: 'Fase 3: se cargarán desde una pestaña de la hoja.',
+      pendientes: [['Newsletter: suscriptores, vistas de artículos, nuevos suscriptores'], ['Eventos: registrados, asistencia confirmada, negocios del canal'], ['Competencia en LinkedIn']] }
+  ];
+  var SC_DETALLE = [
+    { id: 'paginas', titulo: 'Top páginas por vistas', pla: [GAP], dim: ['pagina'], met: ['vistas'], sub: 'Google Analytics 4 · todo el sitio · ruta de la página' },
+    { id: 'referencias', titulo: 'Top referencias por sesiones', pla: ['Google Analytics'], dim: ['fuente_medio'], met: ['sesiones'], sub: 'Google Analytics 4 · fuente / medio de la sesión' },
+    { id: 'blogposts', titulo: 'Top artículos del blog por vistas', pla: [GAP], dim: ['pagina'], met: ['vistas', 'usuarios_activos'], filtro: '/blog/', sub: 'Google Analytics 4 · rutas /blog/' }
+  ];
+  var SC_DESTACADOS = [['crm', 'leads'], ['crm', 'negocios_ganados'], ['crm', 'valor_negocios'], ['sitio', 'usuarios_activos'],
+    ['sitio', 'sesiones'], ['sitio', 'tasa_rebote'], ['ads', 'inversion'], ['lio', 'seguidores_nuevos']];
+
+  function vacioNum(v) { return v === '' || v === null || v === undefined; }
+
+  /** Una consulta de sección; nunca falla: si hay error, la sección lo muestra. */
+  function consultaSeccion(base, s, comparar) {
+    var cfg = Object.assign({}, base, { plataformas: s.pla, dimensiones: s.dim || [], metricas: s.met, filtroCampana: s.filtro || '', comparar: comparar });
+    return api('consultar', cfg).then(function (res) { return { cfg: cfg, res: res }; }, function (e) { return { cfg: cfg, error: e }; });
+  }
+
+  /** Convierte el resultado de una sección en filas KPI: nombre, valor, anterior, variación. */
+  function filasKpi(s, r) {
+    if (!r || r.error || !r.res) return [];
+    var res = r.res, cols = columnas(res, r.cfg), tot = filaTotales(res) || [];
+    return cols.filter(function (c) { return c.rol === 'act'; }).map(function (c) {
+      return { metrica: c.metrica, nombre: c.nombre, tipo: c.tipo, valor: tot[c.i],
+        prev: res.comparacion ? tot[c.i + 1] : '', delta: res.comparacion ? tot[c.i + 2] : '',
+        nota: (s.notas || {})[c.metrica] || '' };
+    });
+  }
+  function seccionConDatos(filas) { return filas.some(function (f) { return typeof f.valor === 'number' && f.valor !== 0; }); }
+
+  function consultarScorecard() {
+    var c = cfgActual();
+    if (!c.clientes.length) {
+      toast('El resumen mensual es por cliente: elige uno.');
+      $('cliente').value = OP.clientes[0].id; c = cfgActual();
+    }
+    if (c.periodo === 'personalizado' && (!c.desde || !c.hasta || c.desde > c.hasta)) { toast('Revisa las fechas: "desde" debe ser anterior a "hasta".'); return; }
+    var comparar = c.comparar === 'ninguno' ? 'anterior' : c.comparar;
+    $('comparar').value = comparar; c.comparar = comparar;
+    var base = { clientes: c.clientes, periodo: c.periodo, desde: c.desde, hasta: c.hasta, comparar: comparar, vista: 'scorecard', grafico: c.grafico };
+    // Consulta "general" (todas las fuentes): de ahí sale el análisis escrito de este cliente y estas fechas.
+    var cfgGeneral = Object.assign({}, base, { plataformas: [], dimensiones: [], metricas: ['sesiones', 'leads'], filtroCampana: '' });
+    $('btnConsultar').disabled = true; cargando(true);
+    var trabajos = [api('consultar', cfgGeneral)]
+      .concat(SC_SECCIONES.map(function (s) { return s.met ? consultaSeccion(base, s, comparar) : Promise.resolve(null); }))
+      .concat(SC_DETALLE.map(function (d) { return consultaSeccion(base, d, 'ninguno'); }));
+    Promise.all(trabajos).then(function (r) {
+      var general = r[0], secs = {}, det = {};
+      SC_SECCIONES.forEach(function (s, k) {
+        var x = r[1 + k], filas = filasKpi(s, x);
+        secs[s.id] = { def: s, filas: filas, error: x && x.error ? x.error.message : '', conDatos: seccionConDatos(filas) };
+      });
+      SC_DETALLE.forEach(function (d, k) { det[d.id] = { def: d, r: r[1 + SC_SECCIONES.length + k] }; });
+      ultimo = { cfg: cfgGeneral, res: general, sc: { secs: secs, det: det } };
+      editando = {};
+      escribirHash(Object.assign({}, cfgActual(), { vista: 'scorecard' }));
+      pintarScorecard();
+    }).catch(function (e) {
+      if (e.codigo === 'auth') { mostrarLogin(e.message); return; }
+      $('avisos').innerHTML = '<div class="aviso error">' + esc(e.message) + '</div>';
+    }).then(function () { $('btnConsultar').disabled = false; cargando(false); });
+  }
+
+  function pintarScorecard() {
+    var cfg = ultimo.cfg, res = ultimo.res, sc = ultimo.sc;
+    $('resEyebrow').textContent = nombresClientes(cfg).join(' · ');
+    $('resTitulo').textContent = 'Resumen mensual.';
+    $('resSub').textContent = nombreOp(OP.periodos, cfg.periodo) + ': ' + res.periodo.inicio + ' al ' + res.periodo.fin +
+      (res.comparacion ? ' · comparado con ' + res.comparacion.inicio + ' al ' + res.comparacion.fin : '');
+    $('avisos').innerHTML = '';
+    ['chartCard', 'tableCard', 'vacio'].forEach(function (id) { $(id).classList.add('hidden'); });
+    ['btnGuardar', 'btnLink', 'btnCsv', 'btnPdf'].forEach(function (b) { $(b).disabled = false; });
+
+    // Destacados arriba (como "Executive highlights")
+    $('kpis').innerHTML = SC_DESTACADOS.map(function (d) {
+      var s = sc.secs[d[0]], f = s && s.conDatos && s.filas.filter(function (x) { return x.metrica === d[1]; })[0];
+      if (!f) return '';
+      return '<div class="kpi"><div class="k-lbl">' + esc(f.nombre) + '</div><div class="k-val">' + fmt(f.valor, f.tipo) + '</div>' +
+        (res.comparacion ? '<div class="k-delta">' + delta(f.delta, f.metrica) + ' <span class="k-prev">vs ' + fmt(f.prev, f.tipo) + '</span></div>' : '') + '</div>';
+    }).join('');
+
+    var html = '';
+    SC_SECCIONES.forEach(function (def) {
+      var s = sc.secs[def.id];
+      var filas = '';
+      if (s.conDatos) {
+        filas = s.filas.map(function (f) {
+          return '<tr><td>' + esc(f.nombre) + '</td><td class="num"><b>' + fmt(f.valor, f.tipo) + '</b></td><td class="num">' + fmt(f.prev, f.tipo) +
+            '</td><td class="num">' + delta(f.delta, f.metrica) + '</td><td class="sc-nota">' + esc(f.nota) + '</td></tr>';
+        }).join('');
+      } else if (def.met) {
+        filas = '<tr class="sc-pend"><td colspan="5">' + esc(s.error ? 'No se pudo consultar: ' + s.error : 'Sin datos de esta fuente para este cliente en el periodo.') + '</td></tr>';
+      }
+      filas += (def.pendientes || []).map(function (p) {
+        return '<tr class="sc-pend"><td>' + esc(p[0]) + '</td><td class="num">–</td><td class="num">–</td><td class="num">–</td><td class="sc-nota">Pendiente' + (p[1] ? ': ' + esc(p[1]) : '') + '</td></tr>';
+      }).join('');
+      html += '<div class="card sc-card' + (def.pendiente ? ' sc-off' : '') + '"><div class="card-head"><div class="eyebrow">' + esc(def.titulo) + '</div>' +
+        (def.pendiente ? '<span class="hint">' + esc(def.pendiente) + '</span>' : '') + '</div>' +
+        '<div class="table-wrap sc-wrap"><table class="sc-tabla"><colgroup><col style="width:34%"><col style="width:13%"><col style="width:13%"><col style="width:11%"><col style="width:29%"></colgroup><thead><tr><th>KPI</th><th class="num">Valor</th><th class="num">Anterior</th><th class="num">Var.</th><th>Nota</th></tr></thead><tbody>' +
+        filas + '</tbody></table></div></div>';
+    });
+
+    SC_DETALLE.forEach(function (def) {
+      var d = sc.det[def.id], r = d.r;
+      if (!r || r.error || !r.res || !r.res.filas.length) {
+        html += '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(def.titulo) + '</div></div><p class="hint">' +
+          esc(r && r.error ? 'No se pudo consultar: ' + r.error.message : 'Sin datos en el periodo.') + '</p></div>';
+        return;
+      }
+      var res2 = r.res, cols = columnas(res2, r.cfg), nd = res2.nDimensiones, c0 = cols[nd];
+      var filas2 = res2.filas.slice().sort(function (a, b) { return (b[c0.i] || 0) - (a[c0.i] || 0); });
+      var th = '<th class="num">#</th>' + cols.map(function (c) { return '<th class="' + (c.tipo === 't' ? '' : 'num') + '">' + esc(c.nombre) + '</th>'; }).join('');
+      var cuerpo = filas2.map(function (f, k) {
+        return '<tr><td class="num">' + (k + 1) + '</td>' + cols.map(function (c) { return '<td class="' + (c.tipo === 't' ? 'sc-larga' : 'num') + '">' + fmt(f[c.i], c.tipo) + '</td>'; }).join('') + '</tr>';
+      }).join('');
+      var tot = res2.total && res2.total.length ? '<tr class="total"><td></td>' + cols.map(function (c, k) {
+        return '<td class="' + (c.tipo === 't' ? '' : 'num') + '">' + (k === 0 ? 'Total' : c.tipo === 't' ? '' : fmt(res2.total[c.i], c.tipo)) + '</td>'; }).join('') + '</tr>' : '';
+      html += '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(def.titulo) + '</div><span class="hint">' + esc(def.sub) + ' · ' + filas2.length + ' filas</span></div>' +
+        '<div class="table-wrap sc-wrap sc-det"><table><thead><tr>' + th + '</tr></thead><tbody>' + cuerpo + tot + '</tbody></table></div></div>';
+    });
+
+    $('scorecard').innerHTML = html;
+    $('scorecard').classList.remove('hidden');
+    pintarNarrativas();
+  }
+
+  /** Borrador del análisis a partir de las secciones del resumen mensual. */
+  function borradorScorecard() {
+    var sc = ultimo.sc, res = ultimo.res, lineas = [];
+    lineas.push('Resumen de ' + nombresClientes(ultimo.cfg).join(', ') + ' del ' + res.periodo.inicio + ' al ' + res.periodo.fin + ':');
+    var suben = [], bajan = [];
+    SC_SECCIONES.forEach(function (def) {
+      var s = sc.secs[def.id];
+      if (!s.conDatos) return;
+      s.filas.forEach(function (f) {
+        if (typeof f.delta !== 'number' || Math.abs(f.delta) < 0.05 || f.metrica === 'inversion') return; // la inversión no es buena ni mala en sí
+        var bueno = INVERSAS.indexOf(f.metrica) !== -1 ? f.delta < 0 : f.delta > 0;
+        (bueno ? suben : bajan).push({ t: def.titulo + ', ' + f.nombre.toLowerCase() + ': ' + fmtTxt(f.valor, f.tipo) +
+          ' (' + (f.delta > 0 ? '+' : '-') + NF.p.format(Math.abs(f.delta)) + ')', m: Math.abs(f.delta) });
+      });
+    });
+    var top = function (arr) { return arr.sort(function (a, b) { return b.m - a.m; }).slice(0, 4); };
+    if (suben.length) { lineas.push('', 'Lo que mejoró:'); top(suben).forEach(function (x) { lineas.push('- ' + x.t); }); }
+    if (bajan.length) { lineas.push('', 'Lo que hay que mirar:'); top(bajan).forEach(function (x) { lineas.push('- ' + x.t); }); }
+    if (!suben.length && !bajan.length) lineas.push('Sin cambios mayores al 5% frente al periodo anterior.');
+    lineas.push('', 'Por qué pasó: [contexto: campañas, eventos, cambios en el sitio]', 'Siguiente paso: [qué recomendamos hacer el próximo mes]');
+    return lineas.join('\n');
+  }
+
+  function csvScorecard() {
+    var sc = ultimo.sc, filas = [['Sección', 'KPI', 'Valor', 'Anterior', 'Variación', 'Nota']];
+    var num = function (v) { return typeof v === 'number' ? Math.round(v * 10000) / 10000 : (v || ''); };
+    SC_SECCIONES.forEach(function (def) {
+      var s = sc.secs[def.id];
+      if (s.conDatos) s.filas.forEach(function (f) { filas.push([def.titulo, f.nombre, num(f.valor), num(f.prev), num(f.delta), f.nota]); });
+      (def.pendientes || []).forEach(function (p) { filas.push([def.titulo, p[0], '', '', '', 'Pendiente' + (p[1] ? ': ' + p[1] : '')]); });
+    });
+    SC_DETALLE.forEach(function (def) {
+      var r = sc.det[def.id].r;
+      if (!r || !r.res || !r.res.filas.length) return;
+      filas.push([], [def.titulo]);
+      filas.push(r.res.encabezado);
+      r.res.filas.slice().sort(function (a, b) { return (b[1] || 0) - (a[1] || 0); }).forEach(function (f) { filas.push(f.map(num)); });
+    });
+    return filas;
+  }
+
+
   /* ================= PDF ================= */
 
   var LIBS_PDF = [
@@ -674,11 +872,11 @@
   }
 
   function pdf() {
-    if (!ultimo || !ultimo.res.filas.length) return;
+    if (!ultimo || (!ultimo.sc && !ultimo.res.filas.length)) return;
     $('btnPdf').disabled = true; cargando(true);
     var sinGuardar = Object.keys(editando).some(function (k) { return String(editando[k] || '').trim(); });
     cargarLibsPdf().then(function () {
-      construirPdf();
+      if (ultimo.sc) construirPdfScorecard(); else construirPdf();
       toast(sinGuardar ? 'PDF descargado. Incluye el análisis que estás escribiendo, pero todavía no está guardado: dale a "Guardar".' : 'PDF descargado.');
     }).catch(function (e) { toast(e.message); })
       .then(function () { $('btnPdf').disabled = false; cargando(false); });
@@ -883,12 +1081,139 @@
     doc.save('27zero_' + slug(clientes) + '_' + res.periodo.inicio + '_' + res.periodo.fin + '.pdf');
   }
 
+  /** PDF del resumen mensual: destacados, análisis, una tabla por sección y el detalle. */
+  function construirPdfScorecard() {
+    var jsPDF = window.jspdf.jsPDF;
+    var cfg = ultimo.cfg, res = ultimo.res, sc = ultimo.sc;
+    var doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+    var W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40, ANCHO = W - 2 * M;
+    var C = { v900: [28, 6, 63], v700: [62, 18, 140], v300: [172, 138, 227], v50: [244, 240, 252], o500: [232, 119, 42],
+      ink: [21, 16, 31], ink7: [47, 40, 67], ink5: [100, 92, 124], ink4: [142, 135, 159], ink2: [225, 222, 233] };
+    var y, clientes = nombresClientes(cfg).join(', ');
+    var ahora = new Intl.DateTimeFormat('es-CO', { timeZone: TZ, dateStyle: 'long', timeStyle: 'short' }).format(new Date());
+    function color(fn, c) { doc[fn](c[0], c[1], c[2]); }
+    function fuente(f, est, tam, col) { doc.setFont(f, est); doc.setFontSize(tam); color('setTextColor', col); }
+    function espacio(alto) { if (y + alto > H - 50) { doc.addPage(); y = M; } }
+    function eyebrow(texto, x, yy, col) { fuente('courier', 'bold', 8.5, col || C.v700); doc.text(txtPdf(texto).toUpperCase(), x, yy, { charSpace: 1.2 }); }
+
+    color('setFillColor', C.v900); doc.rect(0, 0, W, 62, 'F');
+    fuente('times', 'bold', 21, [255, 255, 255]); doc.text('27zero', M, 39);
+    var wl = doc.getTextWidth('27zero');
+    color('setTextColor', C.o500); doc.text('.', M + wl, 39);
+    eyebrow('Reportes', M + wl + 16, 38, C.v300);
+    fuente('helvetica', 'normal', 8.5, [217, 210, 234]);
+    doc.text(txtPdf('Generado el ' + ahora + (usuario ? ' por ' + (usuario.nombre || usuario.email) : '')), W - M, 38, { align: 'right' });
+
+    y = 96; eyebrow(clientes, M, y); y += 24;
+    fuente('times', 'bold', 22, C.ink); doc.text('Resumen mensual.', M, y); y += 22;
+    fuente('helvetica', 'normal', 10, C.ink5);
+    doc.text(txtPdf(nombreOp(OP.periodos, cfg.periodo) + ': ' + res.periodo.inicio + ' al ' + res.periodo.fin +
+      (res.comparacion ? '  ·  comparado con ' + res.comparacion.inicio + ' al ' + res.comparacion.fin : '')), M, y);
+    y += 24;
+
+    // Destacados
+    var dest = SC_DESTACADOS.map(function (d) {
+      var s = sc.secs[d[0]]; return s && s.conDatos && s.filas.filter(function (x) { return x.metrica === d[1]; })[0];
+    }).filter(Boolean);
+    var porFila = 4, gap = 10, kw = (ANCHO - gap * (porFila - 1)) / porFila, kh = 60;
+    dest.forEach(function (f, k) {
+      var col = k % porFila;
+      if (col === 0) { if (k) y += kh + gap; espacio(kh + 4); }
+      var x = M + col * (kw + gap);
+      color('setDrawColor', C.ink2); doc.setLineWidth(0.8); doc.roundedRect(x, y, kw, kh, 8, 8, 'S');
+      fuente('courier', 'bold', 7, C.ink5); doc.text(doc.splitTextToSize(txtPdf(f.nombre).toUpperCase(), kw - 20)[0], x + 10, y + 16);
+      fuente('times', 'bold', 16, C.ink); doc.text(txtPdf(fmtTxt(f.valor, f.tipo)), x + 10, y + 36);
+      if (res.comparacion) {
+        fuente('helvetica', 'bold', 7.5, colorDelta(f.delta, f.metrica)); doc.text(txtPdf(deltaTxt(f.delta)), x + 10, y + 50);
+        var wd = doc.getTextWidth(txtPdf(deltaTxt(f.delta)));
+        fuente('helvetica', 'normal', 7.5, C.ink4); doc.text(txtPdf(' vs ' + fmtTxt(f.prev, f.tipo)), x + 10 + wd, y + 50);
+      }
+    });
+    if (dest.length) y += kh + 22;
+
+    // Análisis escrito (guardado o el que se está escribiendo)
+    var n = (res.narrativas || {}).resumen, texto = n && n.texto, autor = n ? 'Por ' + n.autor + ' · ' + n.actualizado : '';
+    if (String(editando.resumen || '').trim()) { texto = editando.resumen.trim(); autor = 'Borrador sin guardar'; }
+    if (texto) {
+      espacio(40); eyebrow('Análisis del periodo', M, y); y += 16;
+      fuente('helvetica', 'normal', 10, C.ink7);
+      doc.splitTextToSize(txtPdf(texto), ANCHO - 18).forEach(function (l) {
+        if (y + 14 > H - 50) { doc.addPage(); y = M; fuente('helvetica', 'normal', 10, C.ink7); }
+        color('setFillColor', C.o500); doc.rect(M, y - 9, 2.5, 13, 'F'); doc.text(l, M + 12, y); y += 14;
+      });
+      fuente('helvetica', 'italic', 8, C.ink4); doc.text(txtPdf(autor), M + 12, y + 2); y += 24;
+    }
+
+    function tabla(titulo, sub, head, body, opciones) {
+      espacio(Math.min(40 + body.length * 20, 320)); // evita partir una sección corta entre dos hojas
+      eyebrow(titulo, M, y);
+      if (sub) { fuente('helvetica', 'normal', 7.5, C.ink4); doc.text(txtPdf(sub), W - M, y, { align: 'right' }); }
+      y += 8;
+      doc.autoTable(Object.assign({
+        startY: y, margin: { left: M, right: M, bottom: 50 }, head: [head], body: body,
+        styles: { font: 'helvetica', fontSize: 8, cellPadding: 4, textColor: C.ink, lineColor: C.ink2, lineWidth: 0.4, overflow: 'linebreak' },
+        headStyles: { fillColor: C.v700, textColor: [255, 255, 255], fontStyle: 'bold' }, rowPageBreak: 'avoid'
+      }, opciones || {}));
+      y = doc.lastAutoTable.finalY + 22;
+    }
+
+    SC_SECCIONES.forEach(function (def) {
+      var s = sc.secs[def.id], body = [], meta = [];
+      if (s.conDatos) s.filas.forEach(function (f) {
+        body.push([txtPdf(f.nombre), txtPdf(fmtTxt(f.valor, f.tipo)), txtPdf(deltaTxt(f.delta)), txtPdf(f.nota)]); meta.push(f);
+      });
+      else if (def.met) { body.push([txtPdf(s.error ? 'No se pudo consultar' : 'Sin datos de esta fuente en el periodo'), '-', '-', '']); meta.push(null); }
+      (def.pendientes || []).forEach(function (p) { body.push([txtPdf(p[0]), '-', '-', txtPdf('Pendiente' + (p[1] ? ': ' + p[1] : ''))]); meta.push(null); });
+      tabla(def.titulo, def.pendiente || '', ['KPI', 'Valor', 'Var. vs anterior', 'Nota'], body, {
+        columnStyles: { 0: { cellWidth: 170 }, 1: { halign: 'right', cellWidth: 80, fontStyle: 'bold' }, 2: { halign: 'right', cellWidth: 80 }, 3: { textColor: C.ink5, fontSize: 7.5 } },
+        didParseCell: function (data) {
+          if (data.section !== 'body') return;
+          var f = meta[data.row.index];
+          if (!f) { data.cell.styles.textColor = C.ink4; data.cell.styles.fontStyle = 'normal'; return; }
+          if (data.column.index === 2) data.cell.styles.textColor = colorDelta(f.delta, f.metrica);
+        }
+      });
+    });
+
+    var LIMITE = 30;
+    SC_DETALLE.forEach(function (def) {
+      var r = sc.det[def.id].r;
+      if (!r || !r.res || !r.res.filas.length) return;
+      var res2 = r.res, cols = columnas(res2, r.cfg), nd = res2.nDimensiones, c0 = cols[nd];
+      var filas = res2.filas.slice().sort(function (a, b) { return (b[c0.i] || 0) - (a[c0.i] || 0); });
+      var body = filas.slice(0, LIMITE).map(function (f, k) {
+        return [String(k + 1)].concat(cols.map(function (c) { return c.tipo === 't' ? txtPdf(f[c.i]) : txtPdf(fmtTxt(f[c.i], c.tipo)); }));
+      });
+      if (res2.total && res2.total.length) body.push([''].concat(cols.map(function (c, k) { return k === 0 ? 'Total' : c.tipo === 't' ? '' : txtPdf(fmtTxt(res2.total[c.i], c.tipo)); })));
+      var estilos = { 0: { cellWidth: 24, halign: 'right', textColor: C.ink4 } };
+      cols.forEach(function (c, k) { if (c.tipo !== 't') estilos[k + 1] = { halign: 'right', cellWidth: 70 }; });
+      tabla(def.titulo, (filas.length > LIMITE ? 'Top ' + LIMITE + ' de ' + filas.length + ' · el CSV trae todas' : filas.length + ' filas'),
+        ['#'].concat(cols.map(function (c) { return txtPdf(c.nombre); })), body, {
+          columnStyles: estilos,
+          didParseCell: function (data) { if (data.section === 'body' && res2.total && data.row.index === body.length - 1) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = C.v50; } }
+        });
+    });
+
+    var total = doc.internal.getNumberOfPages();
+    for (var pg = 1; pg <= total; pg++) {
+      doc.setPage(pg);
+      color('setDrawColor', C.ink2); doc.setLineWidth(0.6); doc.line(M, H - 32, W - M, H - 32);
+      fuente('helvetica', 'normal', 7.5, C.ink4);
+      doc.text(txtPdf('27zero · Resumen mensual  ·  ' + clientes + '  ·  ' + res.periodo.inicio + ' al ' + res.periodo.fin), M, H - 20);
+      doc.text('Página ' + pg + ' de ' + total, W - M, H - 20, { align: 'right' });
+    }
+    var slug = function (s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase(); };
+    doc.save('27zero_resumen-mensual_' + slug(clientes) + '_' + res.periodo.inicio + '_' + res.periodo.fin + '.pdf');
+  }
+
+
   /* ================= Exportar, enlace, guardados ================= */
 
   function csv() {
     var res = ultimo.res;
     var filas = [res.encabezado].concat(res.filas);
     if (res.total && res.total.length) filas.push(res.total);
+    if (ultimo.sc) filas = csvScorecard();
     var txt = filas.map(function (f) {
       return f.map(function (v) {
         var s = v === null || v === undefined ? '' : (typeof v === 'number' ? String(Math.round(v * 10000) / 10000) : String(v));
@@ -898,7 +1223,7 @@
     var blob = new Blob(['﻿' + txt], { type: 'text/csv;charset=utf-8' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = '27zero_' + res.periodo.inicio + '_' + res.periodo.fin + '.csv';
+    a.download = '27zero_' + (ultimo.sc ? 'resumen-mensual_' : '') + res.periodo.inicio + '_' + res.periodo.fin + '.csv';
     document.body.appendChild(a); a.click(); a.remove();
   }
 
@@ -950,7 +1275,7 @@
   /* ================= Eventos ================= */
 
   function eventos() {
-    $('btnConsultar').addEventListener('click', consultar);
+    $('btnConsultar').addEventListener('click', function () { modo = 'consulta'; consultar(); });
     $('btnSalir').addEventListener('click', salir);
     $('btnCsv').addEventListener('click', csv);
     $('btnPdf').addEventListener('click', pdf);
@@ -974,7 +1299,7 @@
         var p = PLANTILLAS[b.dataset.plantilla];
         var dims = p.dim.slice();
         if ($('cliente').value === TODOS && dims.indexOf('cliente') === -1) dims.splice(DIMS_TIEMPO.indexOf(dims[0]) !== -1 ? 1 : 0, 0, 'cliente');
-        aplicarCfg({ clientes: clientesSeleccionados(), plataformas: p.pla, periodo: p.periodo, comparar: p.comparar || 'ninguno', dimensiones: dims, metricas: p.met, filtroCampana: p.filtro || '', grafico: { tipo: $('chartTipo').value } });
+        aplicarCfg({ vista: p.vista, clientes: clientesSeleccionados(), plataformas: p.pla, periodo: p.periodo, comparar: p.comparar || 'ninguno', dimensiones: dims, metricas: p.met, filtroCampana: p.filtro || '', grafico: { tipo: $('chartTipo').value } });
         consultar();
       });
     });

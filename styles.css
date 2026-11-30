@@ -180,3 +180,15 @@ tr.total td{font-weight:700;background:var(--v50);position:sticky;bottom:0}
 .met-grupo:first-child{margin-top:0}
 .chip.calc{border-style:dashed}
 .chip.calc.on{border-style:solid}
+
+/* Resumen mensual (scorecard) */
+.sc-card{padding:18px 20px}
+.sc-wrap{max-height:none}
+.sc-det{max-height:420px}
+.sc-tabla th:first-child{width:34%}
+.sc-tabla th,.sc-det th{cursor:default}
+.sc-nota{color:var(--ink500);font-size:12px;white-space:normal}
+.sc-larga{white-space:normal;word-break:break-word;max-width:520px}
+tr.sc-pend td{color:var(--ink400);font-style:italic}
+.sc-off .sc-tabla{opacity:.75}
+.sc-tabla{table-layout:fixed}.sc-tabla td{white-space:normal}
