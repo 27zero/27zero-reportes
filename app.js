@@ -665,9 +665,11 @@
   var modo = 'consulta';
   var GAP = 'Google Analytics · Páginas';
   var SC_SECCIONES = [
-    { id: 'crm', titulo: 'Pipeline · HubSpot', pla: ['HubSpot'], met: ['leads', 'negocios_creados', 'negocios_ganados', 'valor_negocios'],
-      notas: { leads: 'Contactos creados en el periodo (incluye importaciones masivas)' },
-      pendientes: [['MQLs', 'Fase 2 de HubSpot'], ['Negocios perdidos', 'Fase 2 de HubSpot'], ['Tasa de cierre (win rate)', 'Fase 2 de HubSpot'], ['Negocios por tipo y por etapa', 'Fase 2 de HubSpot']] },
+    { id: 'crm', titulo: 'Pipeline · HubSpot', pla: ['HubSpot'],
+      met: ['mqls', 'negocios_cierre', 'tasa_cierre', 'negocios_ganados', 'negocios_perdidos', 'valor_negocios', 'leads', 'negocios_creados'],
+      notas: { mqls: 'Por fecha en que el contacto entró a la etapa MQL', negocios_cierre: 'Todas las etapas, por fecha de cierre',
+        tasa_cierre: 'Ganados / (ganados + perdidos)', negocios_perdidos: 'Etapas marcadas como perdidas (Closed Lost, Deferred, Disqualified…)',
+        leads: 'Contactos creados en el periodo (incluye importaciones masivas)' } },
     { id: 'sitio', titulo: 'Sitio web · Google Analytics 4', pla: ['Google Analytics'],
       met: ['usuarios_activos', 'sesiones', 'vistas', 'tasa_rebote', 'tiempo_prom_usuario', 'tasa_participacion'],
       notas: { usuarios_activos: 'Total exacto del periodo, consultado directo a GA4' } },
@@ -684,18 +686,33 @@
       pendientes: [['Newsletter: suscriptores, vistas de artículos, nuevos suscriptores'], ['Eventos: registrados, asistencia confirmada, negocios del canal'], ['Competencia en LinkedIn']] }
   ];
   var SC_DETALLE = [
+    { id: 'tipos', titulo: 'Negocios por tipo', pla: ['HubSpot'], dim: ['tipo_negocio'], met: ['negocios_cierre', 'valor_negocios_cierre'], sub: 'HubSpot · por fecha de cierre' },
+    { id: 'etapas', titulo: 'Negocios por etapa', pla: ['HubSpot'], dim: ['etapa_negocio'], met: ['negocios_cierre', 'valor_negocios_cierre'], sub: 'HubSpot · por fecha de cierre' },
     { id: 'paginas', titulo: 'Top páginas por vistas', pla: [GAP], dim: ['pagina'], met: ['vistas'], sub: 'Google Analytics 4 · todo el sitio · ruta de la página' },
     { id: 'referencias', titulo: 'Top referencias por sesiones', pla: ['Google Analytics'], dim: ['fuente_medio'], met: ['sesiones'], sub: 'Google Analytics 4 · fuente / medio de la sesión' },
     { id: 'blogposts', titulo: 'Top artículos del blog por vistas', pla: [GAP], dim: ['pagina'], met: ['vistas', 'usuarios_activos'], filtro: '/blog/', sub: 'Google Analytics 4 · rutas /blog/' }
   ];
-  var SC_DESTACADOS = [['crm', 'leads'], ['crm', 'negocios_ganados'], ['crm', 'valor_negocios'], ['sitio', 'usuarios_activos'],
-    ['sitio', 'sesiones'], ['sitio', 'tasa_rebote'], ['ads', 'inversion'], ['lio', 'seguidores_nuevos']];
+  var SC_DESTACADOS = [['crm', 'mqls'], ['crm', 'negocios_ganados'], ['crm', 'tasa_cierre'], ['crm', 'valor_negocios'],
+    ['sitio', 'usuarios_activos'], ['sitio', 'tasa_rebote'], ['ads', 'inversion'], ['lio', 'seguidores_nuevos']];
+  var SC_SIN_VERSION = 'Pendiente: publicar la nueva versión de la API (Apps Script)';
+
+  /** Métricas y dimensiones que el servidor todavía no conoce (API sin publicar): se muestran como pendientes. */
+  function scDisponibles(def) {
+    var mets = OP.metricasBase.concat(OP.metricasCalc).map(function (m) { return m.id; });
+    var dims = OP.dimensiones.map(function (d) { return d.id; });
+    var faltan = (def.met || []).filter(function (m) { return mets.indexOf(m) === -1; });
+    var dimOk = (def.dim || []).every(function (d) { return dims.indexOf(d) !== -1; });
+    return { met: (def.met || []).filter(function (m) { return mets.indexOf(m) !== -1; }), faltan: faltan, dimOk: dimOk };
+  }
+  var SC_NOMBRES_PEND = { mqls: 'MQLs', negocios_cierre: 'Negocios con cierre en el periodo', tasa_cierre: 'Tasa de cierre (win rate)', negocios_perdidos: 'Negocios perdidos' };
 
   function vacioNum(v) { return v === '' || v === null || v === undefined; }
 
   /** Una consulta de sección; nunca falla: si hay error, la sección lo muestra. */
   function consultaSeccion(base, s, comparar) {
-    var cfg = Object.assign({}, base, { plataformas: s.pla, dimensiones: s.dim || [], metricas: s.met, filtroCampana: s.filtro || '', comparar: comparar });
+    var disp = scDisponibles(s);
+    if (!disp.met.length || !disp.dimOk) return Promise.resolve({ sinVersion: true });
+    var cfg = Object.assign({}, base, { plataformas: s.pla, dimensiones: s.dim || [], metricas: disp.met, filtroCampana: s.filtro || '', comparar: comparar });
     return api('consultar', cfg).then(function (res) { return { cfg: cfg, res: res }; }, function (e) { return { cfg: cfg, error: e }; });
   }
 
@@ -731,7 +748,8 @@
       var general = r[0], secs = {}, det = {};
       SC_SECCIONES.forEach(function (s, k) {
         var x = r[1 + k], filas = filasKpi(s, x);
-        secs[s.id] = { def: s, filas: filas, error: x && x.error ? x.error.message : '', conDatos: seccionConDatos(filas) };
+        var faltan = s.met ? scDisponibles(s).faltan.map(function (m) { return [SC_NOMBRES_PEND[m] || m, SC_SIN_VERSION.replace('Pendiente: ', '')]; }) : [];
+        secs[s.id] = { def: s, filas: filas, error: x && x.error ? x.error.message : '', conDatos: seccionConDatos(filas), faltan: faltan };
       });
       SC_DETALLE.forEach(function (d, k) { det[d.id] = { def: d, r: r[1 + SC_SECCIONES.length + k] }; });
       ultimo = { cfg: cfgGeneral, res: general, sc: { secs: secs, det: det } };
@@ -774,7 +792,7 @@
       } else if (def.met) {
         filas = '<tr class="sc-pend"><td colspan="5">' + esc(s.error ? 'No se pudo consultar: ' + s.error : 'Sin datos de esta fuente para este cliente en el periodo.') + '</td></tr>';
       }
-      filas += (def.pendientes || []).map(function (p) {
+      filas += (def.pendientes || []).concat(s.faltan || []).map(function (p) {
         return '<tr class="sc-pend"><td>' + esc(p[0]) + '</td><td class="num">–</td><td class="num">–</td><td class="num">–</td><td class="sc-nota">Pendiente' + (p[1] ? ': ' + esc(p[1]) : '') + '</td></tr>';
       }).join('');
       html += '<div class="card sc-card' + (def.pendiente ? ' sc-off' : '') + '"><div class="card-head"><div class="eyebrow">' + esc(def.titulo) + '</div>' +
@@ -785,13 +803,13 @@
 
     SC_DETALLE.forEach(function (def) {
       var d = sc.det[def.id], r = d.r;
-      if (!r || r.error || !r.res || !r.res.filas.length) {
+      var filas2 = scFilasDetalle(r);
+      if (!filas2.length) {
         html += '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(def.titulo) + '</div></div><p class="hint">' +
-          esc(r && r.error ? 'No se pudo consultar: ' + r.error.message : 'Sin datos en el periodo.') + '</p></div>';
+          esc(r && r.sinVersion ? SC_SIN_VERSION + '.' : r && r.error ? 'No se pudo consultar: ' + r.error.message : 'Sin datos en el periodo.') + '</p></div>';
         return;
       }
-      var res2 = r.res, cols = columnas(res2, r.cfg), nd = res2.nDimensiones, c0 = cols[nd];
-      var filas2 = res2.filas.slice().sort(function (a, b) { return (b[c0.i] || 0) - (a[c0.i] || 0); });
+      var res2 = r.res, cols = columnas(res2, r.cfg);
       var th = '<th class="num">#</th>' + cols.map(function (c) { return '<th class="' + (c.tipo === 't' ? '' : 'num') + '">' + esc(c.nombre) + '</th>'; }).join('');
       var cuerpo = filas2.map(function (f, k) {
         return '<tr><td class="num">' + (k + 1) + '</td>' + cols.map(function (c) { return '<td class="' + (c.tipo === 't' ? 'sc-larga' : 'num') + '">' + fmt(f[c.i], c.tipo) + '</td>'; }).join('') + '</tr>';
@@ -805,6 +823,14 @@
     $('scorecard').innerHTML = html;
     $('scorecard').classList.remove('hidden');
     pintarNarrativas();
+  }
+
+  /** Filas de una tabla de detalle, ordenadas de mayor a menor y sin filas en cero. */
+  function scFilasDetalle(r) {
+    if (!r || r.error || !r.res || !r.res.filas.length) return [];
+    var res = r.res, cols = columnas(res, r.cfg).filter(function (c) { return c.rol === 'act'; }), c0 = cols[0];
+    return res.filas.filter(function (f) { return cols.some(function (c) { return typeof f[c.i] === 'number' && f[c.i] !== 0; }); })
+      .sort(function (a, b) { return (b[c0.i] || 0) - (a[c0.i] || 0); });
   }
 
   /** Borrador del análisis a partir de las secciones del resumen mensual. */
@@ -836,14 +862,14 @@
     SC_SECCIONES.forEach(function (def) {
       var s = sc.secs[def.id];
       if (s.conDatos) s.filas.forEach(function (f) { filas.push([def.titulo, f.nombre, num(f.valor), num(f.prev), num(f.delta), f.nota]); });
-      (def.pendientes || []).forEach(function (p) { filas.push([def.titulo, p[0], '', '', '', 'Pendiente' + (p[1] ? ': ' + p[1] : '')]); });
+      (def.pendientes || []).concat(s.faltan || []).forEach(function (p) { filas.push([def.titulo, p[0], '', '', '', 'Pendiente' + (p[1] ? ': ' + p[1] : '')]); });
     });
     SC_DETALLE.forEach(function (def) {
-      var r = sc.det[def.id].r;
-      if (!r || !r.res || !r.res.filas.length) return;
+      var r = sc.det[def.id].r, det = scFilasDetalle(r);
+      if (!det.length) return;
       filas.push([], [def.titulo]);
       filas.push(r.res.encabezado);
-      r.res.filas.slice().sort(function (a, b) { return (b[1] || 0) - (a[1] || 0); }).forEach(function (f) { filas.push(f.map(num)); });
+      det.forEach(function (f) { filas.push(f.map(num)); });
     });
     return filas;
   }
@@ -1163,7 +1189,7 @@
         body.push([txtPdf(f.nombre), txtPdf(fmtTxt(f.valor, f.tipo)), txtPdf(deltaTxt(f.delta)), txtPdf(f.nota)]); meta.push(f);
       });
       else if (def.met) { body.push([txtPdf(s.error ? 'No se pudo consultar' : 'Sin datos de esta fuente en el periodo'), '-', '-', '']); meta.push(null); }
-      (def.pendientes || []).forEach(function (p) { body.push([txtPdf(p[0]), '-', '-', txtPdf('Pendiente' + (p[1] ? ': ' + p[1] : ''))]); meta.push(null); });
+      (def.pendientes || []).concat(s.faltan || []).forEach(function (p) { body.push([txtPdf(p[0]), '-', '-', txtPdf('Pendiente' + (p[1] ? ': ' + p[1] : ''))]); meta.push(null); });
       tabla(def.titulo, def.pendiente || '', ['KPI', 'Valor', 'Var. vs anterior', 'Nota'], body, {
         columnStyles: { 0: { cellWidth: 170 }, 1: { halign: 'right', cellWidth: 80, fontStyle: 'bold' }, 2: { halign: 'right', cellWidth: 80 }, 3: { textColor: C.ink5, fontSize: 7.5 } },
         didParseCell: function (data) {
@@ -1177,10 +1203,9 @@
 
     var LIMITE = 30;
     SC_DETALLE.forEach(function (def) {
-      var r = sc.det[def.id].r;
-      if (!r || !r.res || !r.res.filas.length) return;
-      var res2 = r.res, cols = columnas(res2, r.cfg), nd = res2.nDimensiones, c0 = cols[nd];
-      var filas = res2.filas.slice().sort(function (a, b) { return (b[c0.i] || 0) - (a[c0.i] || 0); });
+      var r = sc.det[def.id].r, filas = scFilasDetalle(r);
+      if (!filas.length) return;
+      var res2 = r.res, cols = columnas(res2, r.cfg);
       var body = filas.slice(0, LIMITE).map(function (f, k) {
         return [String(k + 1)].concat(cols.map(function (c) { return c.tipo === 't' ? txtPdf(f[c.i]) : txtPdf(fmtTxt(f[c.i], c.tipo)); }));
       });

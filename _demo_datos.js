@@ -61,7 +61,15 @@
           var leads = Math.round(ruido(g[1] * k, 1));
           var gan = azar() < 0.05 * c.escala ? 1 : 0;
           fila({ plataforma: 'HubSpot', categoria: 'crm', canal: g[0], campana: '', leads: leads,
-            negocios_creados: azar() < 0.18 * c.escala ? 1 : 0, negocios_ganados: gan, valor_negocios: gan ? Math.round(ruido(8500, 0.6)) : 0 });
+            mqls: Math.round(leads * ruido(0.12, 0.8)), negocios_creados: azar() < 0.18 * c.escala ? 1 : 0 });
+        });
+        // Negocios por fecha de cierre, con tipo y etapa (ganados, perdidos y abiertos)
+        [['Closed Won', 0.05], ['Closed Lost', 0.03], ['Disqualified', 0.02], ['Prospecting', 0.04]].forEach(function (e) {
+          if (azar() >= e[1] * c.escala * 4) return;
+          var monto = Math.round(ruido(9000, 0.7)), gana = e[0] === 'Closed Won', pierde = e[0] === 'Closed Lost' || e[0] === 'Disqualified';
+          fila({ plataforma: 'HubSpot', categoria: 'crm', canal: 'DIRECT_TRAFFIC', campana: '',
+            tipo_negocio: azar() < 0.8 ? 'New Business' : 'Existing Business', etapa_negocio: e[0],
+            negocios_cierre: 1, valor_negocios_cierre: monto, negocios_ganados: gana ? 1 : 0, valor_negocios: gana ? monto : 0, negocios_perdidos: pierde ? 1 : 0 });
         });
       });
     }
