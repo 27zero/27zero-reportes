@@ -305,7 +305,14 @@
     n: new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }),
     d: new Intl.NumberFormat('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     r: new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 }),
-    p: new Intl.NumberFormat('es-CO', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 })
+    p: new Intl.NumberFormat('es-CO', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+    // Duraciones (segundos) como en GA4: 45s · 1m 45s · 1h 05m
+    s: { format: function (v) {
+      var t = Math.round(Math.abs(v)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sg = t % 60, signo = v < 0 ? '-' : '';
+      if (h) return signo + h + 'h ' + (m < 10 ? '0' : '') + m + 'm';
+      if (m) return signo + m + 'm ' + (sg < 10 ? '0' : '') + sg + 's';
+      return signo + sg + 's';
+    } }
   };
   function fmt(v, tipo) {
     if (v === '' || v === null || v === undefined) return tipo === 't' ? '' : '–';
