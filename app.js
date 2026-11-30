@@ -303,7 +303,12 @@
 
   var NF = {
     n: new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }),
-    d: new Intl.NumberFormat('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    // Dinero con signo $: montos grandes sin decimales ($ 5.717.656) y pequeños con dos ($ 3,25).
+    d: (function () {
+      var grande = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+      var chico = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return { format: function (v) { var a = Math.abs(v); return (v < 0 ? '-' : '') + '$ ' + (a >= 1000 ? grande : chico).format(a); } };
+    })(),
     r: new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 }),
     p: new Intl.NumberFormat('es-CO', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }),
     // Duraciones (segundos) como en GA4: 45s · 1m 45s · 1h 05m
