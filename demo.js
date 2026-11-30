@@ -40,6 +40,7 @@ var HOJAS = {
   LI_ADS: 'raw_linkedin_ads',
   LI_ORG: 'raw_linkedin_org',
   HUBSPOT: 'raw_hubspot',
+  HUBSPOT_EMAIL: 'raw_hubspot_email',
   UNIFICADO: 'datos_unificados',
   LOG: 'log'
 };
@@ -60,11 +61,13 @@ var ENCABEZADOS = {
     'reacciones', 'comentarios', 'compartidos', 'tasa_interaccion', 'seguidores_organicos_nuevos',
     'seguidores_pagados_nuevos', 'actualizado'],
   raw_hubspot: ['fecha', 'cliente_id', 'metrica', 'fuente', 'cantidad', 'valor', 'actualizado', 'tipo_negocio', 'etapa_negocio'],
+  raw_hubspot_email: ['fecha', 'cliente_id', 'email_id', 'email', 'enviados', 'entregados', 'aperturas', 'clics', 'bajas', 'rebotes', 'actualizado'],
   datos_unificados: ['fecha', 'cliente_id', 'cliente', 'plataforma', 'categoria', 'canal', 'campana', 'moneda',
     'impresiones', 'clics', 'inversion', 'conversiones', 'valor_conversiones', 'sesiones', 'usuarios',
     'leads', 'negocios_creados', 'negocios_ganados', 'valor_negocios', 'seguidores_nuevos', 'interacciones',
     'fuente_medio', 'pagina', 'usuarios_activos', 'vistas', 'sesiones_comprometidas', 'tiempo_interaccion_seg',
-    'mqls', 'negocios_cierre', 'valor_negocios_cierre', 'negocios_perdidos', 'tipo_negocio', 'etapa_negocio'],
+    'mqls', 'negocios_cierre', 'valor_negocios_cierre', 'negocios_perdidos', 'tipo_negocio', 'etapa_negocio',
+    'email_enviados', 'email_entregados', 'email_aperturas', 'email_clics', 'email_bajas', 'email_rebotes'],
   log: ['momento', 'fuente', 'cliente_id', 'estado', 'filas', 'mensaje'],
   usuarios: ['email', 'nombre', 'rol', 'clientes', 'activo'],
   narrativas: ['clave', 'seccion', 'clientes', 'desde', 'hasta', 'texto', 'autor', 'actualizado']
@@ -77,6 +80,7 @@ var PARAMETROS_DEFECTO = [
   ['hubspot_version', '2026-03', 'Versión de la API de HubSpot (formato AAAA-MM).'],
   ['hubspot_propiedad_fuente', 'hs_analytics_source', 'Propiedad de HubSpot que define la fuente del contacto/negocio.'],
   ['hubspot_propiedad_mql', 'hs_v2_date_entered_marketingqualifiedlead', 'Propiedad de fecha con la que un contacto cuenta como MQL (fecha en que entró a la etapa MQL).'],
+  ['hubspot_email_dias_ventana', 30, 'Días hacia atrás que se re-descargan de email marketing (las aperturas y clics siguen llegando días después del envío).'],
   ['hubspot_dias_historico', 400, 'Días hacia atrás para la carga histórica de HubSpot (más de un año, para comparar meses).'],
   ['web_client_id', '', 'ID de cliente OAuth (Google Cloud) del portal web 27zero Reportes. Termina en .apps.googleusercontent.com'],
   ['narrativa_clientes_editan', 'NO', 'SI = los usuarios con rol cliente también pueden escribir el análisis en el portal. NO = solo lo leen.']
@@ -95,13 +99,15 @@ function onOpen() {
     .addItem('Actualizar LinkedIn Ads', 'actualizarLinkedInAds')
     .addItem('Actualizar LinkedIn página', 'actualizarLinkedInOrganico')
     .addItem('Actualizar HubSpot', 'actualizarHubSpot')
+    .addItem('Actualizar HubSpot email', 'actualizarHubSpotEmail')
     .addItem('Reconstruir datos_unificados', 'construirUnificado')
     .addSeparator()
     .addSubMenu(ui.createMenu('Carga histórica')
       .addItem('GA4', 'historicoGA4')
       .addItem('LinkedIn Ads', 'historicoLinkedInAds')
       .addItem('LinkedIn página', 'historicoLinkedInOrganico')
-      .addItem('HubSpot', 'historicoHubSpot'))
+      .addItem('HubSpot', 'historicoHubSpot')
+      .addItem('HubSpot email', 'historicoHubSpotEmail'))
     .addSubMenu(ui.createMenu('Credenciales')
       .addItem('LinkedIn Ads', 'credencialesLinkedInAds')
       .addItem('LinkedIn página', 'credencialesLinkedInOrganico')
@@ -504,6 +510,11 @@ var METRICAS_BASE_ = {
   negocios_creados: { nombre: 'Negocios creados', tipo: 'n', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Negocios creados', 'deals · createdate']]) },
   negocios_ganados: { nombre: 'Negocios ganados', tipo: 'n', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Negocios cerrados ganados', 'deals · hs_is_closed_won + closedate']]) },
   valor_negocios: { nombre: 'Importe de negocios ganados', tipo: 'd', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Importe de negocios ganados', 'deals · amount']]) },
+  email_enviados: { nombre: 'Emails enviados', tipo: 'n', grupo: 'Email (HubSpot)', por: por_([HS_, ['Enviados', 'counters.sent']]) },
+  email_entregados: { nombre: 'Emails entregados', tipo: 'n', grupo: 'Email (HubSpot)', por: por_([HS_, ['Entregados', 'counters.delivered']]) },
+  email_aperturas: { nombre: 'Aperturas de email', tipo: 'n', grupo: 'Email (HubSpot)', por: por_([HS_, ['Abiertos', 'counters.open']]) },
+  email_clics: { nombre: 'Clics en email', tipo: 'n', grupo: 'Email (HubSpot)', por: por_([HS_, ['Con clic', 'counters.click']]) },
+  email_bajas: { nombre: 'Bajas de suscripción', tipo: 'n', grupo: 'Email (HubSpot)', por: por_([HS_, ['Cancelaron la suscripción', 'counters.unsubscribed']]) },
   negocios_perdidos: { nombre: 'Negocios perdidos', tipo: 'n', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Negocios cerrados perdidos', 'deals · hs_is_closed_lost + closedate']]) },
   negocios_cierre: { nombre: 'Negocios con cierre en el periodo', tipo: 'n', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Negocios con cierre en el periodo', 'deals · closedate (todas las etapas)']]) },
   valor_negocios_cierre: { nombre: 'Importe de negocios con cierre en el periodo', tipo: 'd', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Importe de negocios con cierre en el periodo', 'deals · amount + closedate (todas las etapas)']]) }
@@ -551,6 +562,14 @@ var METRICAS_CALC_ = {
     por: por_([GA_, ['Vistas por sesión', 'screenPageViewsPerSession']]),
     fn: function (s) { return div_(s.vistas, s.sesiones); } },
 
+  tasa_apertura: { nombre: 'Tasa de apertura', tipo: 'p', grupo: 'Email (HubSpot)', formula: 'Aperturas / Entregados',
+    por: por_([HS_, ['Tasa de apertura', 'ratios.openratio']]), fn: function (s) { return div_(s.email_aperturas, s.email_entregados); } },
+  tasa_clics_email: { nombre: 'Tasa de clics del email', tipo: 'p', grupo: 'Email (HubSpot)', formula: 'Clics / Entregados',
+    por: por_([HS_, ['Tasa de clics', 'ratios.clickratio']]), fn: function (s) { return div_(s.email_clics, s.email_entregados); } },
+  ctor: { nombre: 'Tasa de clics por apertura', tipo: 'p', grupo: 'Email (HubSpot)', formula: 'Clics / Aperturas',
+    por: por_([HS_, ['Tasa de clics por apertura', 'ratios.clickthroughratio']]), fn: function (s) { return div_(s.email_clics, s.email_aperturas); } },
+  tasa_bajas: { nombre: 'Tasa de bajas', tipo: 'p', grupo: 'Email (HubSpot)', formula: 'Bajas / Entregados',
+    por: por_([HS_, ['Tasa de cancelación de suscripción', 'ratios.unsubscribedratio']]), fn: function (s) { return div_(s.email_bajas, s.email_entregados); } },
   tasa_cierre: { nombre: 'Tasa de cierre (win rate)', tipo: 'p', grupo: 'CRM (HubSpot)', formula: 'Ganados / (Ganados + Perdidos)',
     por: por_([HS_, ['Tasa de cierre', 'hs_is_closed_won / (hs_is_closed_won + hs_is_closed_lost)']]),
     fn: function (s) { return div_(s.negocios_ganados, num_(s.negocios_ganados) + num_(s.negocios_perdidos)); } },
@@ -1286,6 +1305,12 @@ function guardarNarrativaWeb_(usuario, cfg, seccion, texto) {
           fila({ plataforma: 'HubSpot', categoria: 'crm', canal: g[0], campana: '', leads: leads,
             mqls: Math.round(leads * ruido(0.12, 0.8)), negocios_creados: azar() < 0.18 * c.escala ? 1 : 0 });
         });
+        // Email marketing: un envío cada tanto, con su nombre como campaña
+        if (azar() < 0.12) {
+          var env = Math.round(ruido(1500 * c.escala, 0.5)), ent = Math.round(env * 0.97), ab = Math.round(ent * ruido(0.18, 0.4)), cl = Math.round(ent * ruido(0.012, 0.6));
+          fila({ plataforma: 'HubSpot', categoria: 'email', canal: 'Email', campana: ['Newsletter mensual', 'Webinar · invitación', 'Caso de éxito', 'Seguimiento evento'][Math.floor(azar() * 4)],
+            email_enviados: env, email_entregados: ent, email_aperturas: ab, email_clics: cl, email_bajas: Math.round(ent * ruido(0.004, 0.7)) });
+        }
         // Negocios por fecha de cierre, con tipo y etapa (ganados, perdidos y abiertos)
         [['Closed Won', 0.05], ['Closed Lost', 0.03], ['Disqualified', 0.02], ['Prospecting', 0.04]].forEach(function (e) {
           if (azar() >= e[1] * c.escala * 4) return;

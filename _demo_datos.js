@@ -63,6 +63,12 @@
           fila({ plataforma: 'HubSpot', categoria: 'crm', canal: g[0], campana: '', leads: leads,
             mqls: Math.round(leads * ruido(0.12, 0.8)), negocios_creados: azar() < 0.18 * c.escala ? 1 : 0 });
         });
+        // Email marketing: un envío cada tanto, con su nombre como campaña
+        if (azar() < 0.12) {
+          var env = Math.round(ruido(1500 * c.escala, 0.5)), ent = Math.round(env * 0.97), ab = Math.round(ent * ruido(0.18, 0.4)), cl = Math.round(ent * ruido(0.012, 0.6));
+          fila({ plataforma: 'HubSpot', categoria: 'email', canal: 'Email', campana: ['Newsletter mensual', 'Webinar · invitación', 'Caso de éxito', 'Seguimiento evento'][Math.floor(azar() * 4)],
+            email_enviados: env, email_entregados: ent, email_aperturas: ab, email_clics: cl, email_bajas: Math.round(ent * ruido(0.004, 0.7)) });
+        }
         // Negocios por fecha de cierre, con tipo y etapa (ganados, perdidos y abiertos)
         [['Closed Won', 0.05], ['Closed Lost', 0.03], ['Disqualified', 0.02], ['Prospecting', 0.04]].forEach(function (e) {
           if (azar() >= e[1] * c.escala * 4) return;

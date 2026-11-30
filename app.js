@@ -5,7 +5,7 @@
   var C = window.APP_CONFIG || {};
   var DEMO = !!C.DEMO;
   var TZ = 'America/Bogota';
-  var INVERSAS = ['cpc', 'cpm', 'cpa', 'cpl', 'costo_por_negocio', 'tasa_rebote']; // subir es malo
+  var INVERSAS = ['cpc', 'cpm', 'cpa', 'cpl', 'costo_por_negocio', 'tasa_rebote', 'tasa_bajas', 'negocios_perdidos']; // subir es malo
   var DIMS_TIEMPO = ['fecha', 'semana', 'mes'];
   var TODOS = '__todos';
   var COLORES = ['#3E128C', '#E8772A', '#6A2BD9', '#AC8AE3', '#C25A12', '#1C063F', '#CDB8EF', '#F2A36B', '#8E879F'];
@@ -200,7 +200,7 @@
   /** Métricas agrupadas por plataforma (Sitio web, Pauta y LinkedIn, CRM). */
   function pintarGruposMetricas() {
     var todas = OP.metricasBase.concat(OP.metricasCalc);
-    var orden = ['Sitio web (GA4)', 'Pauta y LinkedIn', 'CRM (HubSpot)'];
+    var orden = ['Sitio web (GA4)', 'Pauta y LinkedIn', 'CRM (HubSpot)', 'Email (HubSpot)'];
     var grupos = {};
     todas.forEach(function (m) { var g = m.grupo || 'Otras'; (grupos[g] = grupos[g] || []).push(m); });
     Object.keys(grupos).forEach(function (g) { if (orden.indexOf(g) === -1) orden.push(g); });
@@ -680,20 +680,22 @@
     { id: 'lia', titulo: 'Pauta · LinkedIn Ads', pla: ['LinkedIn Ads'], met: ['impresiones', 'clics', 'ctr', 'inversion', 'cpc', 'leads', 'cpl'] },
     { id: 'lio', titulo: 'LinkedIn · Página de empresa', pla: ['LinkedIn'], met: ['seguidores_nuevos', 'impresiones', 'clics', 'interacciones', 'tasa_interaccion'],
       pendientes: [['Seguidores totales', 'Próxima fase de LinkedIn'], ['Visitas a la página y visitantes únicos', 'Próxima fase de LinkedIn']] },
-    { id: 'email', titulo: 'Email · HubSpot Marketing Email', pendiente: 'Requiere un permiso extra en la clave de HubSpot (fase 2).',
-      pendientes: [['Enviados'], ['Tasa de apertura'], ['Tasa de clics'], ['Clics sobre aperturas'], ['Tasa de bajas'], ['Rendimiento por campaña de email']] },
+    { id: 'email', titulo: 'Email · HubSpot Marketing Email', pla: ['HubSpot'],
+      met: ['email_enviados', 'email_entregados', 'tasa_apertura', 'tasa_clics_email', 'ctor', 'tasa_bajas'],
+      notas: { tasa_apertura: 'Aperturas / entregados, por fecha de envío', tasa_clics_email: 'Clics / entregados', ctor: 'Clics / aperturas', tasa_bajas: 'Bajas / entregados' } },
     { id: 'manual', titulo: 'Datos manuales', pendiente: 'Fase 3: se cargarán desde una pestaña de la hoja.',
       pendientes: [['Newsletter: suscriptores, vistas de artículos, nuevos suscriptores'], ['Eventos: registrados, asistencia confirmada, negocios del canal'], ['Competencia en LinkedIn']] }
   ];
   var SC_DETALLE = [
     { id: 'tipos', titulo: 'Negocios por tipo', pla: ['HubSpot'], dim: ['tipo_negocio'], met: ['negocios_cierre', 'valor_negocios_cierre'], sub: 'HubSpot · por fecha de cierre' },
     { id: 'etapas', titulo: 'Negocios por etapa', pla: ['HubSpot'], dim: ['etapa_negocio'], met: ['negocios_cierre', 'valor_negocios_cierre'], sub: 'HubSpot · por fecha de cierre' },
+    { id: 'emails', titulo: 'Rendimiento por email', pla: ['HubSpot'], dim: ['campana'], met: ['email_enviados', 'tasa_apertura', 'tasa_clics_email', 'ctor'], sub: 'HubSpot · por fecha de envío' },
     { id: 'paginas', titulo: 'Top páginas por vistas', pla: [GAP], dim: ['pagina'], met: ['vistas'], sub: 'Google Analytics 4 · todo el sitio · ruta de la página' },
     { id: 'referencias', titulo: 'Top referencias por sesiones', pla: ['Google Analytics'], dim: ['fuente_medio'], met: ['sesiones'], sub: 'Google Analytics 4 · fuente / medio de la sesión' },
     { id: 'blogposts', titulo: 'Top artículos del blog por vistas', pla: [GAP], dim: ['pagina'], met: ['vistas', 'usuarios_activos'], filtro: '/blog/', sub: 'Google Analytics 4 · rutas /blog/' }
   ];
   var SC_DESTACADOS = [['crm', 'mqls'], ['crm', 'negocios_ganados'], ['crm', 'tasa_cierre'], ['crm', 'valor_negocios'],
-    ['sitio', 'usuarios_activos'], ['sitio', 'tasa_rebote'], ['ads', 'inversion'], ['lio', 'seguidores_nuevos']];
+    ['sitio', 'usuarios_activos'], ['sitio', 'tasa_rebote'], ['email', 'tasa_apertura'], ['lio', 'seguidores_nuevos']];
   var SC_SIN_VERSION = 'Pendiente: publicar la nueva versión de la API (Apps Script)';
 
   /** Métricas y dimensiones que el servidor todavía no conoce (API sin publicar): se muestran como pendientes. */
@@ -704,7 +706,7 @@
     var dimOk = (def.dim || []).every(function (d) { return dims.indexOf(d) !== -1; });
     return { met: (def.met || []).filter(function (m) { return mets.indexOf(m) !== -1; }), faltan: faltan, dimOk: dimOk };
   }
-  var SC_NOMBRES_PEND = { mqls: 'MQLs', negocios_cierre: 'Negocios con cierre en el periodo', tasa_cierre: 'Tasa de cierre (win rate)', negocios_perdidos: 'Negocios perdidos' };
+  var SC_NOMBRES_PEND = { email_enviados: 'Enviados', email_entregados: 'Entregados', tasa_apertura: 'Tasa de apertura', tasa_clics_email: 'Tasa de clics', ctor: 'Clics sobre aperturas', tasa_bajas: 'Tasa de bajas', mqls: 'MQLs', negocios_cierre: 'Negocios con cierre en el periodo', tasa_cierre: 'Tasa de cierre (win rate)', negocios_perdidos: 'Negocios perdidos' };
 
   function vacioNum(v) { return v === '' || v === null || v === undefined; }
 
@@ -749,7 +751,7 @@
       SC_SECCIONES.forEach(function (s, k) {
         var x = r[1 + k], filas = filasKpi(s, x);
         var faltan = s.met ? scDisponibles(s).faltan.map(function (m) { return [SC_NOMBRES_PEND[m] || m, SC_SIN_VERSION.replace('Pendiente: ', '')]; }) : [];
-        secs[s.id] = { def: s, filas: filas, error: x && x.error ? x.error.message : '', conDatos: seccionConDatos(filas), faltan: faltan };
+        secs[s.id] = { def: s, filas: filas, error: x && x.error ? x.error.message : '', conDatos: seccionConDatos(filas), faltan: faltan, sinVersion: !!(x && x.sinVersion) };
       });
       SC_DETALLE.forEach(function (d, k) { det[d.id] = { def: d, r: r[1 + SC_SECCIONES.length + k] }; });
       ultimo = { cfg: cfgGeneral, res: general, sc: { secs: secs, det: det } };
@@ -789,7 +791,7 @@
           return '<tr><td>' + esc(f.nombre) + '</td><td class="num"><b>' + fmt(f.valor, f.tipo) + '</b></td><td class="num">' + fmt(f.prev, f.tipo) +
             '</td><td class="num">' + delta(f.delta, f.metrica) + '</td><td class="sc-nota">' + esc(f.nota) + '</td></tr>';
         }).join('');
-      } else if (def.met) {
+      } else if (def.met && !s.sinVersion) {
         filas = '<tr class="sc-pend"><td colspan="5">' + esc(s.error ? 'No se pudo consultar: ' + s.error : 'Sin datos de esta fuente para este cliente en el periodo.') + '</td></tr>';
       }
       filas += (def.pendientes || []).concat(s.faltan || []).map(function (p) {
@@ -842,7 +844,7 @@
       var s = sc.secs[def.id];
       if (!s.conDatos) return;
       s.filas.forEach(function (f) {
-        if (typeof f.delta !== 'number' || Math.abs(f.delta) < 0.05 || f.metrica === 'inversion') return; // la inversión no es buena ni mala en sí
+        if (typeof f.delta !== 'number' || Math.abs(f.delta) < 0.05 || ['inversion', 'email_enviados', 'email_entregados'].indexOf(f.metrica) !== -1) return; // volumen o gasto: ni bueno ni malo en sí
         var bueno = INVERSAS.indexOf(f.metrica) !== -1 ? f.delta < 0 : f.delta > 0;
         (bueno ? suben : bajan).push({ t: def.titulo + ', ' + f.nombre.toLowerCase() + ': ' + fmtTxt(f.valor, f.tipo) +
           ' (' + (f.delta > 0 ? '+' : '-') + NF.p.format(Math.abs(f.delta)) + ')', m: Math.abs(f.delta) });
@@ -1188,7 +1190,7 @@
       if (s.conDatos) s.filas.forEach(function (f) {
         body.push([txtPdf(f.nombre), txtPdf(fmtTxt(f.valor, f.tipo)), txtPdf(deltaTxt(f.delta)), txtPdf(f.nota)]); meta.push(f);
       });
-      else if (def.met) { body.push([txtPdf(s.error ? 'No se pudo consultar' : 'Sin datos de esta fuente en el periodo'), '-', '-', '']); meta.push(null); }
+      else if (def.met && !s.sinVersion) { body.push([txtPdf(s.error ? 'No se pudo consultar' : 'Sin datos de esta fuente en el periodo'), '-', '-', '']); meta.push(null); }
       (def.pendientes || []).concat(s.faltan || []).forEach(function (p) { body.push([txtPdf(p[0]), '-', '-', txtPdf('Pendiente' + (p[1] ? ': ' + p[1] : ''))]); meta.push(null); });
       tabla(def.titulo, def.pendiente || '', ['KPI', 'Valor', 'Var. vs anterior', 'Nota'], body, {
         columnStyles: { 0: { cellWidth: 170 }, 1: { halign: 'right', cellWidth: 80, fontStyle: 'bold' }, 2: { halign: 'right', cellWidth: 80 }, 3: { textColor: C.ink5, fontSize: 7.5 } },
