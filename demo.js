@@ -59,11 +59,12 @@ var ENCABEZADOS = {
   raw_linkedin_org: ['fecha', 'cliente_id', 'org_id', 'impresiones', 'impresiones_unicas', 'clics',
     'reacciones', 'comentarios', 'compartidos', 'tasa_interaccion', 'seguidores_organicos_nuevos',
     'seguidores_pagados_nuevos', 'actualizado'],
-  raw_hubspot: ['fecha', 'cliente_id', 'metrica', 'fuente', 'cantidad', 'valor', 'actualizado'],
+  raw_hubspot: ['fecha', 'cliente_id', 'metrica', 'fuente', 'cantidad', 'valor', 'actualizado', 'tipo_negocio', 'etapa_negocio'],
   datos_unificados: ['fecha', 'cliente_id', 'cliente', 'plataforma', 'categoria', 'canal', 'campana', 'moneda',
     'impresiones', 'clics', 'inversion', 'conversiones', 'valor_conversiones', 'sesiones', 'usuarios',
     'leads', 'negocios_creados', 'negocios_ganados', 'valor_negocios', 'seguidores_nuevos', 'interacciones',
-    'fuente_medio', 'pagina', 'usuarios_activos', 'vistas', 'sesiones_comprometidas', 'tiempo_interaccion_seg'],
+    'fuente_medio', 'pagina', 'usuarios_activos', 'vistas', 'sesiones_comprometidas', 'tiempo_interaccion_seg',
+    'mqls', 'negocios_cierre', 'valor_negocios_cierre', 'negocios_perdidos', 'tipo_negocio', 'etapa_negocio'],
   log: ['momento', 'fuente', 'cliente_id', 'estado', 'filas', 'mensaje'],
   usuarios: ['email', 'nombre', 'rol', 'clientes', 'activo'],
   narrativas: ['clave', 'seccion', 'clientes', 'desde', 'hasta', 'texto', 'autor', 'actualizado']
@@ -75,6 +76,8 @@ var PARAMETROS_DEFECTO = [
   ['linkedin_version', '202611', 'Versión de la API de LinkedIn (formato AAAAMM). Actualizar cuando LinkedIn retire la versión.'],
   ['hubspot_version', '2026-03', 'Versión de la API de HubSpot (formato AAAA-MM).'],
   ['hubspot_propiedad_fuente', 'hs_analytics_source', 'Propiedad de HubSpot que define la fuente del contacto/negocio.'],
+  ['hubspot_propiedad_mql', 'hs_v2_date_entered_marketingqualifiedlead', 'Propiedad de fecha con la que un contacto cuenta como MQL (fecha en que entró a la etapa MQL).'],
+  ['hubspot_dias_historico', 400, 'Días hacia atrás para la carga histórica de HubSpot (más de un año, para comparar meses).'],
   ['web_client_id', '', 'ID de cliente OAuth (Google Cloud) del portal web 27zero Reportes. Termina en .apps.googleusercontent.com'],
   ['narrativa_clientes_editan', 'NO', 'SI = los usuarios con rol cliente también pueden escribir el análisis en el portal. NO = solo lo leen.']
 ];
@@ -453,6 +456,8 @@ var DIMENSIONES_ = {
   campana:    { nombre: 'Campaña',        fn: function (r) { return r.campana || '(sin campaña)'; } },
   fuente_medio: { nombre: 'Fuente / medio', fn: function (r) { return r.fuente_medio || '(sin dato)'; } },
   pagina:     { nombre: 'Página',         fn: function (r) { return r.pagina || '(sin página)'; } },
+  tipo_negocio:  { nombre: 'Tipo de negocio',  fn: function (r) { return r.tipo_negocio || '(sin tipo)'; } },
+  etapa_negocio: { nombre: 'Etapa del negocio', fn: function (r) { return r.etapa_negocio || '(sin etapa)'; } },
   moneda:     { nombre: 'Moneda',         fn: function (r) { return r.moneda || '—'; } }
 };
 var DIMS_TIEMPO_ = ['fecha', 'semana', 'mes'];
@@ -492,11 +497,16 @@ var METRICAS_BASE_ = {
   tiempo_interaccion_seg: { nombre: 'Duración de la interacción del usuario', tipo: 's', grupo: 'Sitio web (GA4)',
     por: por_([GA_, ['Duración de la interacción del usuario', 'userEngagementDuration'], GAP_, ['Duración de la interacción del usuario', 'userEngagementDuration']]) },
 
+  mqls: { nombre: 'MQLs', tipo: 'n', grupo: 'CRM (HubSpot)',
+    por: por_([HS_, ['MQLs', 'contacts · hs_v2_date_entered_marketingqualifiedlead']]) },
   leads: { nombre: 'Leads', tipo: 'n', grupo: 'CRM (HubSpot)',
     por: por_([HS_, ['Contactos creados', 'contacts · createdate'], LIA_, ['Clientes potenciales', 'oneClickLeads']]) },
   negocios_creados: { nombre: 'Negocios creados', tipo: 'n', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Negocios creados', 'deals · createdate']]) },
   negocios_ganados: { nombre: 'Negocios ganados', tipo: 'n', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Negocios cerrados ganados', 'deals · hs_is_closed_won + closedate']]) },
-  valor_negocios: { nombre: 'Importe de negocios ganados', tipo: 'd', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Importe de negocios ganados', 'deals · amount']]) }
+  valor_negocios: { nombre: 'Importe de negocios ganados', tipo: 'd', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Importe de negocios ganados', 'deals · amount']]) },
+  negocios_perdidos: { nombre: 'Negocios perdidos', tipo: 'n', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Negocios cerrados perdidos', 'deals · hs_is_closed_lost + closedate']]) },
+  negocios_cierre: { nombre: 'Negocios con cierre en el periodo', tipo: 'n', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Negocios con cierre en el periodo', 'deals · closedate (todas las etapas)']]) },
+  valor_negocios_cierre: { nombre: 'Importe de negocios con cierre en el periodo', tipo: 'd', grupo: 'CRM (HubSpot)', por: por_([HS_, ['Importe de negocios con cierre en el periodo', 'deals · amount + closedate (todas las etapas)']]) }
 };
 
 var METRICAS_CALC_ = {
@@ -541,6 +551,9 @@ var METRICAS_CALC_ = {
     por: por_([GA_, ['Vistas por sesión', 'screenPageViewsPerSession']]),
     fn: function (s) { return div_(s.vistas, s.sesiones); } },
 
+  tasa_cierre: { nombre: 'Tasa de cierre (win rate)', tipo: 'p', grupo: 'CRM (HubSpot)', formula: 'Ganados / (Ganados + Perdidos)',
+    por: por_([HS_, ['Tasa de cierre', 'hs_is_closed_won / (hs_is_closed_won + hs_is_closed_lost)']]),
+    fn: function (s) { return div_(s.negocios_ganados, num_(s.negocios_ganados) + num_(s.negocios_perdidos)); } },
   costo_por_negocio: { nombre: 'Costo por negocio ganado', tipo: 'd', grupo: 'CRM (HubSpot)', formula: 'Inversión (Ads) / Negocios ganados (HubSpot)',
     por: {}, fn: function (s) { return costo_(s.inversion, s.negocios_ganados); } }
 };
@@ -1271,7 +1284,15 @@ function guardarNarrativaWeb_(usuario, cfg, seccion, texto) {
           var leads = Math.round(ruido(g[1] * k, 1));
           var gan = azar() < 0.05 * c.escala ? 1 : 0;
           fila({ plataforma: 'HubSpot', categoria: 'crm', canal: g[0], campana: '', leads: leads,
-            negocios_creados: azar() < 0.18 * c.escala ? 1 : 0, negocios_ganados: gan, valor_negocios: gan ? Math.round(ruido(8500, 0.6)) : 0 });
+            mqls: Math.round(leads * ruido(0.12, 0.8)), negocios_creados: azar() < 0.18 * c.escala ? 1 : 0 });
+        });
+        // Negocios por fecha de cierre, con tipo y etapa (ganados, perdidos y abiertos)
+        [['Closed Won', 0.05], ['Closed Lost', 0.03], ['Disqualified', 0.02], ['Prospecting', 0.04]].forEach(function (e) {
+          if (azar() >= e[1] * c.escala * 4) return;
+          var monto = Math.round(ruido(9000, 0.7)), gana = e[0] === 'Closed Won', pierde = e[0] === 'Closed Lost' || e[0] === 'Disqualified';
+          fila({ plataforma: 'HubSpot', categoria: 'crm', canal: 'DIRECT_TRAFFIC', campana: '',
+            tipo_negocio: azar() < 0.8 ? 'New Business' : 'Existing Business', etapa_negocio: e[0],
+            negocios_cierre: 1, valor_negocios_cierre: monto, negocios_ganados: gana ? 1 : 0, valor_negocios: gana ? monto : 0, negocios_perdidos: pierde ? 1 : 0 });
         });
       });
     }
