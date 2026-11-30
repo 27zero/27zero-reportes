@@ -256,7 +256,12 @@ function hoja_(nombre) {
   var enc = ENCABEZADOS[nombre];
   if (enc && sh.getLastRow() > 0) {
     // Hojas que ya existían: si se agregaron columnas nuevas, se amplía la hoja y se actualiza el encabezado.
-    if (sh.getMaxColumns() < enc.length) sh.insertColumnsAfter(sh.getMaxColumns(), enc.length - sh.getMaxColumns());
+    if (sh.getMaxColumns() < enc.length) {
+      var desde = sh.getMaxColumns();
+      sh.insertColumnsAfter(desde, enc.length - desde);
+      // Las columnas nuevas heredan el formato de la anterior (p. ej. fecha): se limpia para que los números sigan siendo números.
+      sh.getRange(1, desde + 1, sh.getMaxRows(), enc.length - desde).clearFormat();
+    }
     var actual = sh.getRange(1, 1, 1, enc.length).getValues()[0];
     if (actual.join('|') !== enc.join('|')) sh.getRange(1, 1, 1, enc.length).setValues([enc]).setFontWeight('bold').setBackground('#EDEDED');
   }
@@ -452,7 +457,7 @@ var DIMENSIONES_ = {
 };
 var DIMS_TIEMPO_ = ['fecha', 'semana', 'mes'];
 
-// tipo: n = número entero, d = dinero, p = porcentaje, r = razón
+// tipo: n = número entero, d = dinero, p = porcentaje, r = razón, s = duración en segundos (se muestra como 1m 45s)
 // nombre: nombre en el portal cuando se mezclan plataformas.
 // por:    [nombre oficial en esa plataforma, nombre técnico en su API]. Si el resultado viene
 //         de UNA sola plataforma, el portal muestra el nombre oficial de esa plataforma.
@@ -484,8 +489,8 @@ var METRICAS_BASE_ = {
     por: por_([GA_, ['Vistas', 'screenPageViews'], GAP_, ['Vistas', 'screenPageViews']]) },
   sesiones_comprometidas: { nombre: 'Sesiones con interacción', tipo: 'n', grupo: 'Sitio web (GA4)',
     por: por_([GA_, ['Sesiones con interacción', 'engagedSessions']]) },
-  tiempo_interaccion_seg: { nombre: 'Duración de la interacción del usuario (seg)', tipo: 'n', grupo: 'Sitio web (GA4)',
-    por: por_([GA_, ['Duración de la interacción del usuario (seg)', 'userEngagementDuration'], GAP_, ['Duración de la interacción del usuario (seg)', 'userEngagementDuration']]) },
+  tiempo_interaccion_seg: { nombre: 'Duración de la interacción del usuario', tipo: 's', grupo: 'Sitio web (GA4)',
+    por: por_([GA_, ['Duración de la interacción del usuario', 'userEngagementDuration'], GAP_, ['Duración de la interacción del usuario', 'userEngagementDuration']]) },
 
   leads: { nombre: 'Leads', tipo: 'n', grupo: 'CRM (HubSpot)',
     por: por_([HS_, ['Contactos creados', 'contacts · createdate'], LIA_, ['Clientes potenciales', 'oneClickLeads']]) },
@@ -526,11 +531,11 @@ var METRICAS_CALC_ = {
   tasa_participacion: { nombre: 'Porcentaje de interacciones', tipo: 'p', grupo: 'Sitio web (GA4)', formula: 'Sesiones con interacción / Sesiones',
     por: por_([GA_, ['Porcentaje de interacciones', 'engagementRate']]),
     fn: function (s) { return div_(s.sesiones_comprometidas, s.sesiones); } },
-  tiempo_prom_sesion: { nombre: 'Tiempo de interacción medio por sesión (seg)', tipo: 'r', grupo: 'Sitio web (GA4)', formula: 'Duración de la interacción / Sesiones',
-    por: por_([GA_, ['Tiempo de interacción medio por sesión (seg)', 'userEngagementDuration / sessions']]),
+  tiempo_prom_sesion: { nombre: 'Tiempo de interacción medio por sesión', tipo: 's', grupo: 'Sitio web (GA4)', formula: 'Duración de la interacción / Sesiones',
+    por: por_([GA_, ['Tiempo de interacción medio por sesión', 'userEngagementDuration / sessions']]),
     fn: function (s) { return div_(s.tiempo_interaccion_seg, s.sesiones); } },
-  tiempo_prom_usuario: { nombre: 'Tiempo de interacción medio por usuario activo (seg)', tipo: 'r', grupo: 'Sitio web (GA4)', formula: 'Duración de la interacción / Usuarios activos',
-    por: por_([GA_, ['Tiempo de interacción medio por usuario activo (seg)', 'userEngagementDuration / activeUsers'], GAP_, ['Tiempo de interacción medio por usuario activo (seg)', 'userEngagementDuration / activeUsers']]),
+  tiempo_prom_usuario: { nombre: 'Tiempo de interacción medio por usuario activo', tipo: 's', grupo: 'Sitio web (GA4)', formula: 'Duración de la interacción / Usuarios activos',
+    por: por_([GA_, ['Tiempo de interacción medio por usuario activo', 'userEngagementDuration / activeUsers'], GAP_, ['Tiempo de interacción medio por usuario activo', 'userEngagementDuration / activeUsers']]),
     fn: function (s) { return div_(s.tiempo_interaccion_seg, s.usuarios_activos); } },
   vistas_por_sesion: { nombre: 'Vistas por sesión', tipo: 'r', grupo: 'Sitio web (GA4)', formula: 'Vistas / Sesiones',
     por: por_([GA_, ['Vistas por sesión', 'screenPageViewsPerSession']]),
@@ -872,13 +877,18 @@ function escribirConsulta_(cfg, res) {
   var datos = [res.encabezado].concat(res.filas.map(function (f) {
     return f.map(function (v) { return (typeof v === 'string' && /^[=+\-@]/.test(v)) ? "'" + v : v; });
   }));
-  if (res.total.length) datos.push(res.total);
-  sh.getRange(1, 1, datos.length, n).setValues(datos);
+  if (res.total.length) datos.push(res.total.slice());
 
   sh.getRange(1, 1, 1, n).setFontWeight('bold').setBackground('#3E128C').setFontColor('#FFFFFF');
   sh.setFrozenRows(1);
   if (res.total.length) sh.getRange(datos.length, 1, 1, n).setFontWeight('bold').setBackground('#F4F0FC');
-  var formatos = { n: '#,##0', d: '#,##0.00', p: '0.0%', r: '#,##0.00', t: '@' };
+  var formatos = { n: '#,##0', d: '#,##0.00', p: '0.0%', r: '#,##0.00', s: '[m]"m "ss"s"', t: '@' };
+  // Duraciones: Sheets las entiende como fracción de día; se convierten los segundos para mostrar 1m 45s.
+  res.tipos.forEach(function (t, i) {
+    if (t !== 's') return;
+    for (var f = 1; f < datos.length; f++) if (typeof datos[f][i] === 'number') datos[f][i] = datos[f][i] / 86400;
+  });
+  sh.getRange(1, 1, datos.length, n).setValues(datos);
   res.tipos.forEach(function (t, i) {
     if (datos.length > 1 && t !== 't') sh.getRange(2, i + 1, datos.length - 1, 1).setNumberFormat(formatos[t]);
   });
