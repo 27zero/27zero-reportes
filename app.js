@@ -680,8 +680,6 @@
     { id: 'lia', titulo: 'Pauta · LinkedIn Ads', pla: ['LinkedIn Ads'], met: ['impresiones', 'clics', 'ctr', 'inversion', 'cpc', 'leads', 'cpl'] },
     { id: 'lio', titulo: 'LinkedIn · Página de empresa', pla: ['LinkedIn'], met: ['seguidores_nuevos', 'impresiones', 'clics', 'interacciones', 'tasa_interaccion'],
       pendientes: [['Seguidores totales', 'Próxima fase de LinkedIn'], ['Visitas a la página y visitantes únicos', 'Próxima fase de LinkedIn']] },
-    { id: 'email', titulo: 'Email · HubSpot Marketing Email', pendiente: 'Requiere un permiso extra en la clave de HubSpot (fase 2).',
-      pendientes: [['Enviados'], ['Tasa de apertura'], ['Tasa de clics'], ['Clics sobre aperturas'], ['Tasa de bajas'], ['Rendimiento por campaña de email']] },
     { id: 'manual', titulo: 'Datos manuales', pendiente: 'Fase 3: se cargarán desde una pestaña de la hoja.',
       pendientes: [['Newsletter: suscriptores, vistas de artículos, nuevos suscriptores'], ['Eventos: registrados, asistencia confirmada, negocios del canal'], ['Competencia en LinkedIn']] }
   ];
