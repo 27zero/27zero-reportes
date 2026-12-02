@@ -115,6 +115,7 @@
       $('app').classList.remove('hidden');
       construirUI();
       var desdeEnlace = leerHash();
+      limpiarHash(); // un enlace compartido se abre una vez; al recargar vuelve al resumen mensual
       if (desdeEnlace && (desdeEnlace.vista === 'scorecard' || usuario.acceso !== 'scorecard')) { aplicarCfg(desdeEnlace); consultar(); }
       else iniciarScorecard(); // lo primero que se ve: el resumen mensual del cliente
     }).catch(function (e) {
@@ -1349,7 +1350,10 @@
   }
 
   function codificar(cfg) { return btoa(unescape(encodeURIComponent(JSON.stringify(cfg)))); }
-  function escribirHash(cfg) { history.replaceState(null, '', '#q=' + codificar(cfg)); }
+  // La dirección ya no guarda cada consulta: así, al abrir o recargar el portal siempre aparece el resumen mensual.
+  // Los enlaces para compartir se generan solo con "Copiar enlace".
+  function escribirHash() { /* intencionalmente vacío */ }
+  function limpiarHash() { if (location.hash) history.replaceState(null, '', location.pathname + location.search); }
   function leerHash() {
     var m = location.hash.match(/#q=([^&]+)/);
     if (!m) return null;
