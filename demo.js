@@ -51,7 +51,8 @@ var ENCABEZADOS = {
   raw_ga4: ['fecha', 'cliente_id', 'canal', 'fuente_medio', 'campana', 'sesiones', 'usuarios',
     'usuarios_nuevos', 'sesiones_comprometidas', 'eventos_clave', 'ingresos', 'actualizado',
     'usuarios_activos', 'vistas', 'tiempo_interaccion_seg'],
-  raw_ga4_paginas: ['fecha', 'cliente_id', 'pagina', 'vistas', 'usuarios_activos', 'tiempo_interaccion_seg', 'actualizado'],
+  raw_ga4_paginas: ['fecha', 'cliente_id', 'pagina', 'vistas', 'usuarios_activos', 'tiempo_interaccion_seg', 'actualizado',
+    'sesiones', 'sesiones_comprometidas'],
   raw_google_ads: ['fecha', 'cliente_id', 'cuenta_id', 'campana_id', 'campana', 'tipo_campana', 'moneda',
     'impresiones', 'clics', 'inversion', 'conversiones', 'valor_conversiones', 'actualizado'],
   raw_linkedin_ads: ['fecha', 'cliente_id', 'cuenta_id', 'campana_id', 'campana', 'moneda', 'impresiones',
@@ -502,14 +503,14 @@ var METRICAS_BASE_ = {
   visitantes_unicos_li: { nombre: 'Visitantes únicos', tipo: 'n', grupo: 'Pauta y LinkedIn',
     por: por_([LIO_, ['Visitantes únicos', 'organizationPageStatistics · allPageViews.uniquePageViews']]) },
 
-  sesiones: { nombre: 'Sesiones', tipo: 'n', grupo: 'Sitio web (GA4)', por: por_([GA_, ['Sesiones', 'sessions']]) },
+  sesiones: { nombre: 'Sesiones', tipo: 'n', grupo: 'Sitio web (GA4)', por: por_([GA_, ['Sesiones', 'sessions'], GAP_, ['Sesiones (que vieron la página)', 'sessions']]) },
   usuarios_activos: { nombre: 'Usuarios activos', tipo: 'n', grupo: 'Sitio web (GA4)',
     por: por_([GA_, ['Usuarios activos', 'activeUsers'], GAP_, ['Usuarios activos', 'activeUsers']]) },
   usuarios: { nombre: 'Total de usuarios', tipo: 'n', grupo: 'Sitio web (GA4)', por: por_([GA_, ['Total de usuarios', 'totalUsers']]) },
   vistas: { nombre: 'Vistas', tipo: 'n', grupo: 'Sitio web (GA4)',
     por: por_([GA_, ['Vistas', 'screenPageViews'], GAP_, ['Vistas', 'screenPageViews']]) },
   sesiones_comprometidas: { nombre: 'Sesiones con interacción', tipo: 'n', grupo: 'Sitio web (GA4)',
-    por: por_([GA_, ['Sesiones con interacción', 'engagedSessions']]) },
+    por: por_([GA_, ['Sesiones con interacción', 'engagedSessions'], GAP_, ['Sesiones con interacción', 'engagedSessions']]) },
   tiempo_interaccion_seg: { nombre: 'Duración de la interacción del usuario', tipo: 's', grupo: 'Sitio web (GA4)',
     por: por_([GA_, ['Duración de la interacción del usuario', 'userEngagementDuration'], GAP_, ['Duración de la interacción del usuario', 'userEngagementDuration']]) },
 
@@ -552,7 +553,7 @@ var METRICAS_CALC_ = {
     fn: function (s) { return div_(s.interacciones, s.impresiones); } },
 
   tasa_rebote: { nombre: 'Porcentaje de rebote', tipo: 'p', grupo: 'Sitio web (GA4)', formula: '1 − Sesiones con interacción / Sesiones',
-    por: por_([GA_, ['Porcentaje de rebote', 'bounceRate']]),
+    por: por_([GA_, ['Porcentaje de rebote', 'bounceRate'], GAP_, ['Porcentaje de rebote', 'bounceRate (por ruta de página)']]),
     fn: function (s) { var v = div_(s.sesiones_comprometidas, s.sesiones); return v === '' ? '' : 1 - v; } },
   tasa_participacion: { nombre: 'Porcentaje de interacciones', tipo: 'p', grupo: 'Sitio web (GA4)', formula: 'Sesiones con interacción / Sesiones',
     por: por_([GA_, ['Porcentaje de interacciones', 'engagementRate']]),
@@ -1301,7 +1302,9 @@ function guardarNarrativaWeb_(usuario, cfg, seccion, texto) {
         [['/', 900], ['/servicios/', 260], ['/blog/ia-en-educacion/', 180], ['/blog/estrategia-edtech-2026/', 140], ['/casos-de-exito/', 120], ['/contacto/', 80], ['/blog/guia-de-marca/', 60]]
           .forEach(function (g) {
             var v = Math.round(ruido(g[1] * k, 0.4)), u = Math.round(v * 0.7);
-            fila({ plataforma: 'Google Analytics · Páginas', categoria: 'web', canal: '', campana: '', pagina: g[0], vistas: v, usuarios_activos: u, tiempo_interaccion_seg: Math.round(u * ruido(55, 0.5)) });
+            var ses = Math.round(v * 0.8);
+            fila({ plataforma: 'Google Analytics · Páginas', categoria: 'web', canal: '', campana: '', pagina: g[0], vistas: v, usuarios_activos: u, tiempo_interaccion_seg: Math.round(u * ruido(55, 0.5)),
+              sesiones: ses, sesiones_comprometidas: Math.round(ses * ruido(0.5, 0.4)) });
           });
 
         var impOrg = Math.round(ruido(1800 * k, 0.6));
