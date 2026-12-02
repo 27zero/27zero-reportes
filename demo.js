@@ -46,7 +46,8 @@ var HOJAS = {
 
 var ENCABEZADOS = {
   config_clientes: ['cliente_id', 'cliente_nombre', 'activo', 'ga4_property_id', 'gads_customer_id',
-    'li_ad_account_id', 'li_org_id', 'hubspot_activo', 'notas'],
+    'li_ad_account_id', 'li_org_id', 'hubspot_activo', 'notas',
+    'marca_color_principal', 'marca_color_acento', 'marca_color_secundario', 'marca_fuente_titulos', 'marca_logo_url'],
   config_general: ['parametro', 'valor', 'descripcion'],
   raw_ga4: ['fecha', 'cliente_id', 'canal', 'fuente_medio', 'campana', 'sesiones', 'usuarios',
     'usuarios_nuevos', 'sesiones_comprometidas', 'eventos_clave', 'ingresos', 'actualizado',
@@ -68,7 +69,7 @@ var ENCABEZADOS = {
     'mqls', 'negocios_cierre', 'valor_negocios_cierre', 'negocios_perdidos', 'tipo_negocio', 'etapa_negocio',
     'vistas_pagina_li', 'visitantes_unicos_li', 'seguidores_totales'],
   log: ['momento', 'fuente', 'cliente_id', 'estado', 'filas', 'mensaje'],
-  usuarios: ['email', 'nombre', 'rol', 'clientes', 'activo'],
+  usuarios: ['email', 'nombre', 'rol', 'clientes', 'activo', 'acceso'],
   narrativas: ['clave', 'seccion', 'clientes', 'desde', 'hasta', 'texto', 'autor', 'actualizado']
 };
 
@@ -1006,13 +1007,16 @@ function listarConsultas_() {
  * que se verifica aquí, y el email debe estar en la pestaña "usuarios".
  *
  * Roles (pestaña usuarios):
- *   admin   → ve todos los clientes
+ *   admin   → ve todos los clientes y administra usuarios
  *   cliente → ve solo los cliente_id de su columna "clientes" (separados por coma)
- * El filtro por cliente se aplica SIEMPRE en el servidor.
+ * Acceso (columna "acceso", solo para rol cliente):
+ *   completo  → resumen mensual, plantillas e informe personalizado
+ *   scorecard → solo el resumen mensual
+ * El filtro por cliente y el acceso se aplican SIEMPRE en el servidor.
  */
 
 var HOJA_USUARIOS_ = 'usuarios';
-var ENC_USUARIOS_ = ['email', 'nombre', 'rol', 'clientes', 'activo'];
+var ENC_USUARIOS_ = ['email', 'nombre', 'rol', 'clientes', 'activo', 'acceso'];
 
 function doGet() {
   return json_({ ok: true, servicio: '27zero Reportes API', hora: new Date().toISOString() });
@@ -1027,6 +1031,8 @@ function doPost(e) {
       case 'consultar': return json_({ ok: true, datos: consultarWeb_(usuario, body.cfg || {}) });
       case 'narrativa_guardar':
         return json_({ ok: true, datos: guardarNarrativaWeb_(usuario, body.cfg || {}, body.seccion, body.texto) });
+      case 'usuarios_listar':  return json_({ ok: true, datos: listarUsuariosWeb_(usuario) });
+      case 'usuario_guardar':  return json_({ ok: true, datos: guardarUsuarioWeb_(usuario, body.usuario || {}) });
       default:          return json_({ ok: false, error: 'Acción no válida.' });
     }
   } catch (err) {
@@ -1072,7 +1078,17 @@ function autenticar_(token) {
   var rol = String(u.rol).trim().toLowerCase() === 'admin' ? 'admin' : 'cliente';
   var clientes = String(u.clientes || '').split(',').map(function (s) { return s.trim(); }).filter(String);
   if (rol === 'cliente' && !clientes.length) throw errorAuth_('Tu cuenta no tiene clientes asignados.');
-  return { email: email, nombre: u.nombre || email, rol: rol, clientes: clientes };
+  var acceso = rol === 'admin' ? 'completo' : normalizarAcceso_(u.acceso);
+  return { email: email, nombre: u.nombre || email, rol: rol, clientes: clientes, acceso: acceso };
+}
+
+function normalizarAcceso_(v) { return String(v || '').trim().toLowerCase() === 'scorecard' ? 'scorecard' : 'completo'; }
+
+/** Con acceso "solo scorecard", el servidor rechaza cualquier consulta que no venga del resumen mensual. */
+function exigirAcceso_(usuario, cfg) {
+  if (usuario.acceso === 'scorecard' && cfg.vista !== 'scorecard') {
+    throw new Error('Tu usuario solo tiene acceso al resumen mensual.');
+  }
 }
 
 function leerUsuarios_() {
@@ -1089,15 +1105,35 @@ function leerUsuarios_() {
   return o;
 }
 
-/** Clientes que el usuario puede ver: [{id, nombre}] */
-function clientesPermitidos_(usuario) {
+/** Todos los clientes con su marca: [{id, nombre, marca}] */
+function todosLosClientes_() {
   var sh = SpreadsheetApp.getActive().getSheetByName(HOJAS.CLIENTES);
   var todos = [];
-  if (sh && sh.getLastRow() > 1) {
-    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(function (r) {
-      if (r[0] !== '') todos.push({ id: String(r[0]).trim(), nombre: String(r[1] || r[0]).trim() });
+  if (!sh || sh.getLastRow() < 2) return todos;
+  var datos = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
+  var enc = datos.shift().map(function (h) { return String(h).trim().toLowerCase(); });
+  var col = function (r, h) { var i = enc.indexOf(h); return i === -1 ? '' : String(r[i] === null ? '' : r[i]).trim(); };
+  var hex = function (v) { return /^#[0-9a-f]{6}$/i.test(v) ? v : ''; };
+  datos.forEach(function (r) {
+    var id = col(r, 'cliente_id');
+    if (!id) return;
+    var logo = col(r, 'marca_logo_url');
+    todos.push({
+      id: id, nombre: col(r, 'cliente_nombre') || id,
+      marca: {
+        principal: hex(col(r, 'marca_color_principal')), acento: hex(col(r, 'marca_color_acento')),
+        secundario: hex(col(r, 'marca_color_secundario')),
+        fuente: col(r, 'marca_fuente_titulos').replace(/[^A-Za-z0-9 \-]/g, '').slice(0, 40),
+        logo: /^https:\/\//.test(logo) ? logo : ''
+      }
     });
-  }
+  });
+  return todos;
+}
+
+/** Clientes que el usuario puede ver: [{id, nombre, marca}] */
+function clientesPermitidos_(usuario) {
+  var todos = todosLosClientes_();
   if (usuario.rol === 'admin') return todos;
   return todos.filter(function (c) { return usuario.clientes.indexOf(c.id) !== -1; });
 }
@@ -1108,7 +1144,7 @@ function opcionesWeb_(usuario) {
   var op = getOpcionesConsulta();
   var permitidos = clientesPermitidos_(usuario);
   return {
-    usuario: { email: usuario.email, nombre: usuario.nombre, rol: usuario.rol },
+    usuario: { email: usuario.email, nombre: usuario.nombre, rol: usuario.rol, acceso: usuario.acceso },
     clientes: permitidos,
     plataformas: op.plataformas,
     dimensiones: op.dimensiones,
@@ -1154,6 +1190,7 @@ function limpiarCfgWeb_(usuario, cfg) {
 }
 
 function consultarWeb_(usuario, cfg) {
+  exigirAcceso_(usuario, cfg);
   var limpio = limpiarCfgWeb_(usuario, cfg);
   if (!limpio.metricas.length) throw new Error('Elige al menos una métrica.');
 
@@ -1242,6 +1279,7 @@ function upsertNarrativa_(clave, seccion, clientes, desde, hasta, texto, autor) 
 function guardarNarrativaWeb_(usuario, cfg, seccion, texto) {
   if (!puedeEditarNarrativa_(usuario)) throw new Error('Tu usuario puede leer el análisis, pero no editarlo.');
   if (SECCIONES_NARRATIVA_.indexOf(seccion) === -1) throw new Error('Sección no válida.');
+  exigirAcceso_(usuario, cfg);
   texto = String(texto || '').replace(/\r\n/g, '\n').trim().slice(0, 5000);
   var limpio = limpiarCfgWeb_(usuario, cfg);
   var periodo = resolverPeriodo_(limpio);
@@ -1250,14 +1288,67 @@ function guardarNarrativaWeb_(usuario, cfg, seccion, texto) {
   return { seccion: seccion, narrativa: guardada };
 }
 
+/* ---------- Usuarios (panel de administración del portal) ---------- */
+
+function exigirAdmin_(usuario) {
+  if (usuario.rol !== 'admin') throw new Error('Solo el equipo de 27zero puede administrar usuarios.');
+}
+
+function listarUsuariosWeb_(usuario) {
+  exigirAdmin_(usuario);
+  var us = leerUsuarios_();
+  var lista = Object.keys(us).sort().map(function (email) {
+    var u = us[email];
+    var rol = String(u.rol).trim().toLowerCase() === 'admin' ? 'admin' : 'cliente';
+    return {
+      email: email, nombre: String(u.nombre || ''), rol: rol,
+      clientes: String(u.clientes || '').split(',').map(function (x) { return x.trim(); }).filter(String),
+      acceso: rol === 'admin' ? 'completo' : normalizarAcceso_(u.acceso),
+      activo: esSi_(u.activo)
+    };
+  });
+  return { usuarios: lista, clientes: todosLosClientes_().map(function (c) { return { id: c.id, nombre: c.nombre }; }) };
+}
+
+/** Crea o actualiza un usuario (por email). Valida todo en el servidor. */
+function guardarUsuarioWeb_(usuario, datos) {
+  exigirAdmin_(usuario);
+  var email = String(datos.email || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Escribe un correo válido.');
+  var rol = datos.rol === 'admin' ? 'admin' : 'cliente';
+  var ids = todosLosClientes_().map(function (c) { return c.id; });
+  var clientes = (datos.clientes || []).map(String).filter(function (id) { return ids.indexOf(id) !== -1; });
+  if (rol === 'cliente' && !clientes.length) throw new Error('Elige al menos un cliente para este usuario.');
+  var activo = datos.activo !== false;
+  if (email === usuario.email && (rol !== 'admin' || !activo)) throw new Error('No puedes quitarte a ti mismo el rol de admin ni desactivarte.');
+  var fila = [email, String(datos.nombre || '').trim().slice(0, 80), rol, rol === 'admin' ? '' : clientes.join(','),
+    activo ? 'SI' : 'NO', rol === 'admin' ? 'completo' : normalizarAcceso_(datos.acceso)];
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var sh = hoja_(HOJA_USUARIOS_);
+    var n = sh.getLastRow();
+    var emails = n > 1 ? sh.getRange(2, 1, n - 1, 1).getValues().map(function (r) { return String(r[0]).trim().toLowerCase(); }) : [];
+    var idx = emails.indexOf(email);
+    if (idx !== -1) sh.getRange(idx + 2, 1, 1, fila.length).setValues([fila]);
+    else sh.appendRow(fila);
+  } finally {
+    lock.releaseLock();
+  }
+  return listarUsuariosWeb_(usuario);
+}
+
   /* ---------- Datos de ejemplo (inventados) ---------- */
   var semilla = 27;
   function azar() { semilla = (semilla * 16807) % 2147483647; return (semilla - 1) / 2147483646; }
   function ruido(base, var_) { return Math.max(0, base * (1 + (azar() - 0.5) * var_)); }
 
   var CLIENTES_DEMO = [
-    { id: '27zero', nombre: '27zero', escala: 1 },
-    { id: 'edtech_demo', nombre: 'EdTech Demo', escala: 2.4 }
+    { id: '27zero', nombre: '27zero', escala: 1,
+      marca: { principal: '#3E128C', acento: '#E8772A', secundario: '#6A2BD9', fuente: 'Lora', logo: '' } },
+    { id: 'doctums_demo', nombre: 'Doctums (demo)', escala: 2.4,
+      marca: { principal: '#1E1E1E', acento: '#F5C33F', secundario: '#05B6CB', fuente: 'Georgia', logo: '' } }
   ];
 
   function generarFilas() {
@@ -1349,9 +1440,28 @@ function guardarNarrativaWeb_(usuario, cfg, seccion, texto) {
   listarConsultas_ = function () { return []; };
   var FILAS_DEMO = null;
   leerUnificado_ = function () { if (!FILAS_DEMO) FILAS_DEMO = generarFilas(); return FILAS_DEMO; };
-  clientesPermitidos_ = function () { return CLIENTES_DEMO.map(function (c) { return { id: c.id, nombre: c.nombre }; }); };
+  todosLosClientes_ = function () { return CLIENTES_DEMO.map(function (c) { return { id: c.id, nombre: c.nombre, marca: c.marca }; }); };
 
-  var USUARIO_DEMO = { email: 'demo@27zero.co', nombre: 'Equipo 27zero (demo)', rol: 'admin', clientes: [] };
+  // Para probar roles en demo: ?demo_rol=cliente&demo_acceso=scorecard
+  var QS = new URLSearchParams(location.search);
+  var USUARIO_DEMO = QS.get('demo_rol') === 'cliente'
+    ? { email: 'cliente@doctums.demo', nombre: 'Cliente Doctums (demo)', rol: 'cliente', clientes: ['doctums_demo'], acceso: QS.get('demo_acceso') === 'scorecard' ? 'scorecard' : 'completo' }
+    : { email: 'demo@27zero.co', nombre: 'Equipo 27zero (demo)', rol: 'admin', clientes: [], acceso: 'completo' };
+  var USUARIOS_DEMO = {
+    'demo@27zero.co': { email: 'demo@27zero.co', nombre: 'Equipo 27zero (demo)', rol: 'admin', clientes: '', activo: 'SI', acceso: 'completo' },
+    'cliente@doctums.demo': { email: 'cliente@doctums.demo', nombre: 'Cliente Doctums (demo)', rol: 'cliente', clientes: 'doctums_demo', activo: 'SI', acceso: 'scorecard' }
+  };
+  leerUsuarios_ = function () { return USUARIOS_DEMO; };
+  var guardarUsuarioReal_ = guardarUsuarioWeb_;
+  guardarUsuarioWeb_ = function (usuario, d) {
+    exigirAdmin_(usuario);
+    var email = String(d.email || '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Escribe un correo válido.');
+    var rol = d.rol === 'admin' ? 'admin' : 'cliente';
+    if (rol === 'cliente' && !(d.clientes || []).length) throw new Error('Elige al menos un cliente para este usuario.');
+    USUARIOS_DEMO[email] = { email: email, nombre: d.nombre || '', rol: rol, clientes: rol === 'admin' ? '' : d.clientes.join(','), activo: d.activo === false ? 'NO' : 'SI', acceso: d.acceso };
+    return listarUsuariosWeb_(usuario);
+  };
 
   window.DEMO_API = function (accion, cfg, extra) {
     return new Promise(function (ok, mal) {
@@ -1366,6 +1476,10 @@ function guardarNarrativaWeb_(usuario, cfg, seccion, texto) {
             ok(consultarWeb_(USUARIO_DEMO, cfg || {}));
           } else if (accion === 'narrativa_guardar') {
             ok(guardarNarrativaWeb_(USUARIO_DEMO, cfg || {}, extra && extra.seccion, extra && extra.texto));
+          } else if (accion === 'usuarios_listar') {
+            ok(listarUsuariosWeb_(USUARIO_DEMO));
+          } else if (accion === 'usuario_guardar') {
+            ok(guardarUsuarioWeb_(USUARIO_DEMO, (extra && extra.usuario) || {}));
           } else { mal(new Error('Acción no válida.')); }
         } catch (e) { mal(e); }
       }, 250);
