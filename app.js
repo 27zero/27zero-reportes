@@ -678,8 +678,10 @@
       pendientes: [['Porcentaje de rebote del blog', 'Requiere sesiones por página (próxima fase)']] },
     { id: 'ads', titulo: 'Pauta · Google Ads', pla: ['Google Ads'], met: ['impresiones', 'clics', 'ctr', 'inversion', 'cpc', 'conversiones', 'cpa'] },
     { id: 'lia', titulo: 'Pauta · LinkedIn Ads', pla: ['LinkedIn Ads'], met: ['impresiones', 'clics', 'ctr', 'inversion', 'cpc', 'leads', 'cpl'] },
-    { id: 'lio', titulo: 'LinkedIn · Página de empresa', pla: ['LinkedIn'], met: ['seguidores_nuevos', 'impresiones', 'clics', 'interacciones', 'tasa_interaccion'],
-      pendientes: [['Seguidores totales', 'Próxima fase de LinkedIn'], ['Visitas a la página y visitantes únicos', 'Próxima fase de LinkedIn']] },
+    { id: 'lio', titulo: 'LinkedIn · Página de empresa', pla: ['LinkedIn'],
+      met: ['seguidores_totales', 'seguidores_nuevos', 'impresiones', 'clics', 'interacciones', 'tasa_interaccion', 'vistas_pagina_li', 'visitantes_unicos_li'],
+      notas: { seguidores_totales: 'Al último día del periodo', impresiones: 'Solo orgánico; lo patrocinado va en LinkedIn Ads',
+        visitantes_unicos_li: 'Suma de visitantes únicos por día' } },
   ];
   var SC_DETALLE = [
     { id: 'tipos', titulo: 'Negocios por tipo', pla: ['HubSpot'], dim: ['tipo_negocio'], met: ['negocios_cierre', 'valor_negocios_cierre'], sub: 'HubSpot · por fecha de cierre' },
@@ -700,7 +702,7 @@
     var dimOk = (def.dim || []).every(function (d) { return dims.indexOf(d) !== -1; });
     return { met: (def.met || []).filter(function (m) { return mets.indexOf(m) !== -1; }), faltan: faltan, dimOk: dimOk };
   }
-  var SC_NOMBRES_PEND = { mqls: 'MQLs', negocios_cierre: 'Negocios con cierre en el periodo', tasa_cierre: 'Tasa de cierre (win rate)', negocios_perdidos: 'Negocios perdidos' };
+  var SC_NOMBRES_PEND = { seguidores_totales: 'Seguidores totales', vistas_pagina_li: 'Vistas de la página', visitantes_unicos_li: 'Visitantes únicos', mqls: 'MQLs', negocios_cierre: 'Negocios con cierre en el periodo', tasa_cierre: 'Tasa de cierre (win rate)', negocios_perdidos: 'Negocios perdidos' };
 
   function vacioNum(v) { return v === '' || v === null || v === undefined; }
 

@@ -55,7 +55,9 @@
 
         var impOrg = Math.round(ruido(1800 * k, 0.6));
         fila({ plataforma: 'LinkedIn', categoria: 'organico', canal: 'Organic Social', campana: '', impresiones: impOrg, clics: Math.round(impOrg * ruido(0.02, 0.5)),
-          interacciones: Math.round(impOrg * ruido(0.045, 0.5)), seguidores_nuevos: Math.round(ruido(6 * k, 0.9)) });
+          interacciones: Math.round(impOrg * ruido(0.045, 0.5)), seguidores_nuevos: Math.round(ruido(6 * k, 0.9)),
+          vistas_pagina_li: Math.round(ruido(40 * k, 0.6)), visitantes_unicos_li: Math.round(ruido(22 * k, 0.6)),
+          seguidores_totales: Math.round(1800 * c.escala - i * 4 * c.escala) });
 
         [['PAID_SEARCH', 2.2], ['ORGANIC_SEARCH', 1.8], ['PAID_SOCIAL', 1.4], ['DIRECT_TRAFFIC', 0.8]].forEach(function (g) {
           var leads = Math.round(ruido(g[1] * k, 1));
