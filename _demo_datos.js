@@ -50,7 +50,9 @@
         [['/', 900], ['/servicios/', 260], ['/blog/ia-en-educacion/', 180], ['/blog/estrategia-edtech-2026/', 140], ['/casos-de-exito/', 120], ['/contacto/', 80], ['/blog/guia-de-marca/', 60]]
           .forEach(function (g) {
             var v = Math.round(ruido(g[1] * k, 0.4)), u = Math.round(v * 0.7);
-            fila({ plataforma: 'Google Analytics · Páginas', categoria: 'web', canal: '', campana: '', pagina: g[0], vistas: v, usuarios_activos: u, tiempo_interaccion_seg: Math.round(u * ruido(55, 0.5)) });
+            var ses = Math.round(v * 0.8);
+            fila({ plataforma: 'Google Analytics · Páginas', categoria: 'web', canal: '', campana: '', pagina: g[0], vistas: v, usuarios_activos: u, tiempo_interaccion_seg: Math.round(u * ruido(55, 0.5)),
+              sesiones: ses, sesiones_comprometidas: Math.round(ses * ruido(0.5, 0.4)) });
           });
 
         var impOrg = Math.round(ruido(1800 * k, 0.6));

@@ -673,9 +673,9 @@
     { id: 'sitio', titulo: 'Sitio web · Google Analytics 4', pla: ['Google Analytics'],
       met: ['usuarios_activos', 'sesiones', 'vistas', 'tasa_rebote', 'tiempo_prom_usuario', 'tasa_participacion'],
       notas: { usuarios_activos: 'Total exacto del periodo, consultado directo a GA4' } },
-    { id: 'blog', titulo: 'Blog · GA4 (rutas /blog/)', pla: [GAP], filtro: '/blog/', met: ['vistas', 'usuarios_activos', 'tiempo_prom_usuario'],
-      notas: { usuarios_activos: 'Suma por página y día: quien leyó varios artículos cuenta más de una vez' },
-      pendientes: [['Porcentaje de rebote del blog', 'Requiere sesiones por página (próxima fase)']] },
+    { id: 'blog', titulo: 'Blog · GA4 (rutas /blog/)', pla: [GAP], filtro: '/blog/', met: ['vistas', 'usuarios_activos', 'tiempo_prom_usuario', 'tasa_rebote'],
+      notas: { usuarios_activos: 'Suma por página y día: quien leyó varios artículos cuenta más de una vez',
+        tasa_rebote: 'Sesiones que vieron un artículo y no tuvieron interacción' } },
     { id: 'ads', titulo: 'Pauta · Google Ads', pla: ['Google Ads'], met: ['impresiones', 'clics', 'ctr', 'inversion', 'cpc', 'conversiones', 'cpa'] },
     { id: 'lia', titulo: 'Pauta · LinkedIn Ads', pla: ['LinkedIn Ads'], met: ['impresiones', 'clics', 'ctr', 'inversion', 'cpc', 'leads', 'cpl'] },
     { id: 'lio', titulo: 'LinkedIn · Página de empresa', pla: ['LinkedIn'],
@@ -701,7 +701,7 @@
     var dimOk = (def.dim || []).every(function (d) { return dims.indexOf(d) !== -1; });
     return { met: (def.met || []).filter(function (m) { return mets.indexOf(m) !== -1; }), faltan: faltan, dimOk: dimOk };
   }
-  var SC_NOMBRES_PEND = { seguidores_totales: 'Seguidores totales', vistas_pagina_li: 'Vistas de la página', visitantes_unicos_li: 'Visitantes únicos', mqls: 'MQLs', negocios_cierre: 'Negocios con cierre en el periodo', tasa_cierre: 'Tasa de cierre (win rate)', negocios_perdidos: 'Negocios perdidos' };
+  var SC_NOMBRES_PEND = { tasa_rebote: 'Porcentaje de rebote del blog', seguidores_totales: 'Seguidores totales', vistas_pagina_li: 'Vistas de la página', visitantes_unicos_li: 'Visitantes únicos', mqls: 'MQLs', negocios_cierre: 'Negocios con cierre en el periodo', tasa_cierre: 'Tasa de cierre (win rate)', negocios_perdidos: 'Negocios perdidos' };
 
   function vacioNum(v) { return v === '' || v === null || v === undefined; }
 
