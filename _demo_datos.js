@@ -97,6 +97,13 @@
     return NARRATIVAS_DEMO[k];
   };
   listarConsultas_ = function () { return []; };
+  // Competencia de LinkedIn (en el portal real se pega a mano en la pestaña linkedin_competidores)
+  leerCompetidores_ = function (clientes, periodo, comparacion) {
+    var base = [['Doctums (demo)', 4301, 42, 12, 860], ['Competidor A', 12850, 95, 20, 2100], ['Competidor B', 7420, 31, 8, 640], ['Competidor C', 3110, 12, 5, 210]];
+    return { meses: [periodo.fin.slice(0, 7)], filas: base.map(function (b) {
+      return { competidor: b[0], seguidores: b[1], nuevos: b[2], publicaciones: b[3], interacciones: b[4], seguidoresPrev: b[1] - b[2], nuevosPrev: Math.round(b[2] * 0.9) };
+    }) };
+  };
   var FILAS_DEMO = null;
   leerUnificado_ = function () { if (!FILAS_DEMO) FILAS_DEMO = generarFilas(); return FILAS_DEMO; };
   todosLosClientes_ = function () { return CLIENTES_DEMO.map(function (c) { return { id: c.id, nombre: c.nombre, marca: c.marca }; }); };
@@ -135,6 +142,8 @@
             ok(consultarWeb_(USUARIO_DEMO, cfg || {}));
           } else if (accion === 'narrativa_guardar') {
             ok(guardarNarrativaWeb_(USUARIO_DEMO, cfg || {}, extra && extra.seccion, extra && extra.texto));
+          } else if (accion === 'scorecard') {
+            ok(scorecardWeb_(USUARIO_DEMO, (extra && extra.general) || {}, (extra && extra.secciones) || []));
           } else if (accion === 'usuarios_listar') {
             ok(listarUsuariosWeb_(USUARIO_DEMO));
           } else if (accion === 'usuario_guardar') {

@@ -46,7 +46,14 @@
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function iconos() { if (window.lucide) window.lucide.createIcons(); }
   function toast(t) { var el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(function () { el.classList.remove('show'); }, 2800); }
-  function cargando(on) { $('loading').classList.toggle('hidden', !on); }
+  var cargas = 0;
+  /** Indicador de carga con contador: varias tareas a la vez no se apagan entre sí. */
+  function cargando(on, msg) {
+    cargas = Math.max(0, cargas + (on ? 1 : -1));
+    $('loading').classList.toggle('hidden', cargas === 0);
+    if (on && msg !== undefined) $('loadingMsg').textContent = msg;
+    if (cargas === 0) $('loadingMsg').textContent = '';
+  }
   function guardarLocal(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento */ } }
   function leerLocal(k, def) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
 
@@ -830,21 +837,42 @@
     var base = { clientes: c.clientes, periodo: c.periodo, desde: c.desde, hasta: c.hasta, comparar: comparar, vista: 'scorecard', grafico: c.grafico };
     // Consulta "general" (todas las fuentes): de ahí sale el análisis escrito de este cliente y estas fechas.
     var cfgGeneral = Object.assign({}, base, { plataformas: [], dimensiones: [], metricas: ['sesiones', 'leads'], filtroCampana: '' });
-    $('btnConsultar').disabled = true; cargando(true);
-    var trabajos = [api('consultar', cfgGeneral)]
-      .concat(SC_SECCIONES.map(function (s) { return s.met ? consultaSeccion(base, s, comparar) : Promise.resolve(null); }))
-      .concat(SC_DETALLE.map(function (d) { return consultaSeccion(base, d, 'ninguno'); }));
-    Promise.all(trabajos).then(function (r) {
-      var general = r[0], secs = {}, det = {};
-      SC_SECCIONES.forEach(function (s, k) {
-        var x = r[1 + k], filas = filasKpi(s, x);
-        var faltan = s.met ? scDisponibles(s).faltan.map(function (m) { return { metrica: m }; }) : [];
-        secs[s.id] = { def: s, filas: filas, error: x && x.error ? x.error.message : '', conDatos: seccionConDatos(filas), faltan: faltan };
+    $('btnConsultar').disabled = true; cargando(true, L('Cargando el resumen mensual…', 'Loading the monthly scorecard…'));
+    var defs = SC_SECCIONES.filter(function (s) { return s.met; }).map(function (s) { return { def: s, comparar: comparar } })
+      .concat(SC_DETALLE.map(function (d) { return { def: d, comparar: 'ninguno' }; }));
+    // Todo el resumen en una sola llamada al servidor (mucho más rápido); si la API es anterior, se hace por secciones.
+    var peticion = defs.map(function (x) {
+      var disp = scDisponibles(x.def);
+      if (!disp.met.length || !disp.dimOk) return null;
+      return { id: x.def.id, cfg: Object.assign({}, base, { plataformas: x.def.pla, dimensiones: x.def.dim || [], metricas: disp.met, filtroCampana: x.def.filtro || '', comparar: x.comparar }) };
+    }).filter(Boolean);
+    var unaLlamada = api('scorecard', null, { general: cfgGeneral, secciones: peticion }).then(function (d) {
+      var porId = {};
+      peticion.forEach(function (p) {
+        var r = d.secciones[p.id] || {};
+        porId[p.id] = r.error ? { cfg: p.cfg, error: new Error(r.error) } : { cfg: p.cfg, res: r.datos };
       });
-      SC_DETALLE.forEach(function (d, k) { det[d.id] = { def: d, r: r[1 + SC_SECCIONES.length + k] }; });
-      ultimo = { cfg: cfgGeneral, res: general, sc: { secs: secs, det: det } };
+      return { general: d.general, porId: porId, competidores: d.competidores || null };
+    });
+    var resultado = unaLlamada.catch(function (e) {
+      if (!/Acción no válida|Invalid action/.test(e.message)) throw e;
+      var trabajos = [api('consultar', cfgGeneral)].concat(defs.map(function (x) { return consultaSeccion(base, x.def, x.comparar); }));
+      return Promise.all(trabajos).then(function (r) {
+        var porId = {};
+        defs.forEach(function (x, k) { porId[x.def.id] = r[1 + k]; });
+        return { general: r[0], porId: porId, competidores: null };
+      });
+    });
+    resultado.then(function (d) {
+      var secs = {}, det = {};
+      SC_SECCIONES.forEach(function (s) {
+        var x = d.porId[s.id] || { sinVersion: true }, filas = filasKpi(s, x);
+        var faltan = s.met ? scDisponibles(s).faltan.map(function (m) { return { metrica: m }; }) : [];
+        secs[s.id] = { def: s, filas: filas, error: x && x.error ? x.error.message : '', conDatos: seccionConDatos(filas), faltan: faltan, sinVersion: !!(x && x.sinVersion) };
+      });
+      SC_DETALLE.forEach(function (dd) { det[dd.id] = { def: dd, r: d.porId[dd.id] || { sinVersion: true } }; });
+      ultimo = { cfg: cfgGeneral, res: d.general, sc: { secs: secs, det: det, competidores: d.competidores } };
       editando = {};
-      escribirHash(Object.assign({}, cfgActual(), { vista: 'scorecard' }));
       pintarScorecard();
     }).catch(function (e) {
       if (e.codigo === 'auth') { mostrarLogin(e.message); return; }
@@ -889,6 +917,7 @@
       html += '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(T(def.titulo)) + '</div></div>' +
         '<div class="table-wrap sc-wrap"><table class="sc-tabla"><colgroup><col style="width:34%"><col style="width:13%"><col style="width:13%"><col style="width:11%"><col style="width:29%"></colgroup><thead><tr><th>' + H.kpi + '</th><th class="num">' + H.valor + '</th><th class="num">' + H.ant + '</th><th class="num">' + H.varr + '</th><th>' + H.nota + '</th></tr></thead><tbody>' +
         filas + '</tbody></table></div></div>';
+      if (def.id === 'lio') html += htmlCompetidores(sc.competidores, res);
     });
 
     SC_DETALLE.forEach(function (def) {
@@ -913,6 +942,33 @@
     $('scorecard').innerHTML = html;
     $('scorecard').classList.remove('hidden');
     pintarNarrativas();
+  }
+
+  /* ---------- Competencia de LinkedIn (carga manual en la hoja) ---------- */
+  var COMP_COLS = [
+    ['competidor', ['Competidor', 'Competitor'], 't'], ['seguidores', ['Seguidores totales', 'Total followers'], 'n'],
+    ['nuevos', ['Nuevos seguidores', 'New followers'], 'n'], ['publicaciones', ['Publicaciones', 'Posts'], 'n'],
+    ['interacciones', ['Interacciones', 'Engagements'], 'n']
+  ];
+  function textoMeses(c) { return c && c.meses && c.meses.length ? c.meses.join(', ') : ''; }
+  function htmlCompetidores(c, res) {
+    if (!c) return ''; // API anterior: la sección aún no existe
+    var titulo = L('LinkedIn · Competencia', 'LinkedIn · Competitors');
+    if (!c.filas.length) {
+      return '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(titulo) + '</div></div><p class="hint">' +
+        esc(L('Aún no hay datos de competencia para este periodo. LinkedIn no los entrega por API: cada mes se exportan desde LinkedIn › Análisis › Competencia y se pegan en la pestaña linkedin_competidores de la hoja.',
+          'No competitor data for this period yet. LinkedIn does not provide it through its API: each month it is exported from LinkedIn › Analytics › Competitors and pasted into the linkedin_competidores tab of the sheet.')) + '</p></div>';
+    }
+    var th = COMP_COLS.map(function (k) { return '<th class="' + (k[2] === 't' ? '' : 'num') + '">' + esc(T(k[1])) + '</th>'; }).join('') +
+      '<th class="num">' + esc(L('Var. seguidores', 'Follower change')) + '</th>';
+    var cuerpo = c.filas.map(function (f) {
+      var d = typeof f.seguidores === 'number' && typeof f.seguidoresPrev === 'number' && f.seguidoresPrev ? (f.seguidores - f.seguidoresPrev) / f.seguidoresPrev : '';
+      return '<tr>' + COMP_COLS.map(function (k) { return '<td class="' + (k[2] === 't' ? '' : 'num') + '">' + (k[2] === 't' ? '<b>' + esc(f[k[0]]) + '</b>' : fmt(f[k[0]], 'n')) + '</td>'; }).join('') +
+        '<td class="num">' + delta(d, 'seguidores_totales') + '</td></tr>';
+    }).join('');
+    return '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(titulo) + '</div><span class="hint">' +
+      esc(L('LinkedIn › Análisis › Competencia · ', 'LinkedIn › Analytics › Competitors · ') + textoMeses(c)) + '</span></div>' +
+      '<div class="table-wrap sc-wrap"><table><thead><tr>' + th + '</tr></thead><tbody>' + cuerpo + '</tbody></table></div></div>';
   }
 
   /** Filas de una tabla de detalle, ordenadas de mayor a menor y sin filas en cero. */
@@ -954,6 +1010,11 @@
       var s = sc.secs[def.id];
       if (s.conDatos) s.filas.forEach(function (f) { filas.push([T(def.titulo), nombreFila(f), num(f.valor), num(f.prev), num(f.delta), T(f.nota)]); });
     });
+    if (sc.competidores && sc.competidores.filas.length) {
+      filas.push([], [L('LinkedIn · Competencia', 'LinkedIn · Competitors') + ' (' + textoMeses(sc.competidores) + ')']);
+      filas.push(COMP_COLS.map(function (k) { return T(k[1]); }));
+      sc.competidores.filas.forEach(function (f) { filas.push(COMP_COLS.map(function (k) { return k[2] === 't' ? f[k[0]] : num(f[k[0]]); })); });
+    }
     SC_DETALLE.forEach(function (def) {
       var r = sc.det[def.id].r, det = scFilasDetalle(r);
       if (!det.length) return;
@@ -1304,6 +1365,13 @@
         }
       });
     });
+
+    var comp = sc.competidores;
+    if (comp && comp.filas.length) {
+      tabla(L('LinkedIn · Competencia', 'LinkedIn · Competitors'), textoMeses(comp), COMP_COLS.map(function (k) { return txtPdf(T(k[1])); }),
+        comp.filas.map(function (f) { return COMP_COLS.map(function (k) { return k[2] === 't' ? txtPdf(f[k[0]]) : txtPdf(fmtTxt(f[k[0]], 'n')); }); }),
+        { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } } });
+    }
 
     var LIMITE = 30;
     SC_DETALLE.forEach(function (def) {

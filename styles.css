@@ -250,3 +250,6 @@ tr.sc-pend td{color:var(--ink400);font-style:italic}
 .usr-actions{display:flex;gap:8px;margin-top:14px}
 .usr-form input:disabled{background:var(--ink50);color:var(--ink500)}
 @media (max-width:900px){ .usr-layout{grid-template-columns:1fr} }
+
+.loading-box{display:flex;flex-direction:column;align-items:center;gap:14px}
+.loading-msg{font-size:14px;font-weight:600;color:var(--v700);min-height:20px}
