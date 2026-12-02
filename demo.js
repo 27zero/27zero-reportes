@@ -58,13 +58,14 @@ var ENCABEZADOS = {
     'clics', 'clics_landing', 'inversion', 'conversiones', 'leads', 'interacciones', 'actualizado'],
   raw_linkedin_org: ['fecha', 'cliente_id', 'org_id', 'impresiones', 'impresiones_unicas', 'clics',
     'reacciones', 'comentarios', 'compartidos', 'tasa_interaccion', 'seguidores_organicos_nuevos',
-    'seguidores_pagados_nuevos', 'actualizado'],
+    'seguidores_pagados_nuevos', 'actualizado', 'vistas_pagina', 'visitantes_unicos', 'seguidores_totales'],
   raw_hubspot: ['fecha', 'cliente_id', 'metrica', 'fuente', 'cantidad', 'valor', 'actualizado', 'tipo_negocio', 'etapa_negocio'],
   datos_unificados: ['fecha', 'cliente_id', 'cliente', 'plataforma', 'categoria', 'canal', 'campana', 'moneda',
     'impresiones', 'clics', 'inversion', 'conversiones', 'valor_conversiones', 'sesiones', 'usuarios',
     'leads', 'negocios_creados', 'negocios_ganados', 'valor_negocios', 'seguidores_nuevos', 'interacciones',
     'fuente_medio', 'pagina', 'usuarios_activos', 'vistas', 'sesiones_comprometidas', 'tiempo_interaccion_seg',
-    'mqls', 'negocios_cierre', 'valor_negocios_cierre', 'negocios_perdidos', 'tipo_negocio', 'etapa_negocio'],
+    'mqls', 'negocios_cierre', 'valor_negocios_cierre', 'negocios_perdidos', 'tipo_negocio', 'etapa_negocio',
+    'vistas_pagina_li', 'visitantes_unicos_li', 'seguidores_totales'],
   log: ['momento', 'fuente', 'cliente_id', 'estado', 'filas', 'mensaje'],
   usuarios: ['email', 'nombre', 'rol', 'clientes', 'activo'],
   narrativas: ['clave', 'seccion', 'clientes', 'desde', 'hasta', 'texto', 'autor', 'actualizado']
@@ -266,7 +267,15 @@ function hoja_(nombre) {
       sh.getRange(1, desde + 1, sh.getMaxRows(), enc.length - desde).clearFormat();
     }
     var actual = sh.getRange(1, 1, 1, enc.length).getValues()[0];
-    if (actual.join('|') !== enc.join('|')) sh.getRange(1, 1, 1, enc.length).setValues([enc]).setFontWeight('bold').setBackground('#EDEDED');
+    if (actual.join('|') !== enc.join('|')) {
+      // Columnas que cambian de nombre (nuevas): sin formato heredado, para que los números no se lean como fechas.
+      enc.forEach(function (h, i) {
+        if (String(actual[i]) !== h && h !== 'fecha' && h !== 'actualizado' && sh.getMaxRows() > 1) {
+          sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('#,##0.########');
+        }
+      });
+      sh.getRange(1, 1, 1, enc.length).setValues([enc]).setFontWeight('bold').setBackground('#EDEDED');
+    }
   }
   if (enc && sh.getLastRow() === 0) {
     sh.getRange(1, 1, 1, enc.length).setValues([enc]).setFontWeight('bold').setBackground('#EDEDED');
@@ -485,6 +494,13 @@ var METRICAS_BASE_ = {
     por: por_([LIA_, ['Interacciones', 'totalEngagements'], LIO_, ['Interacciones (reacciones + comentarios + compartidos + clics)', 'likeCount + commentCount + shareCount + clickCount']]) },
   seguidores_nuevos: { nombre: 'Nuevos seguidores', tipo: 'n', grupo: 'Pauta y LinkedIn',
     por: por_([LIO_, ['Nuevos seguidores', 'organicFollowerGain + paidFollowerGain']]) },
+  // Un total acumulado no se suma día a día: se toma el valor del último día del periodo.
+  seguidores_totales: { nombre: 'Seguidores totales', tipo: 'n', grupo: 'Pauta y LinkedIn', agregacion: 'ultimo',
+    formula: 'Valor al último día del periodo', por: por_([LIO_, ['Seguidores totales', 'networkSizes · firstDegreeSize']]) },
+  vistas_pagina_li: { nombre: 'Vistas de la página', tipo: 'n', grupo: 'Pauta y LinkedIn',
+    por: por_([LIO_, ['Vistas de página', 'organizationPageStatistics · allPageViews.pageViews']]) },
+  visitantes_unicos_li: { nombre: 'Visitantes únicos', tipo: 'n', grupo: 'Pauta y LinkedIn',
+    por: por_([LIO_, ['Visitantes únicos', 'organizationPageStatistics · allPageViews.uniquePageViews']]) },
 
   sesiones: { nombre: 'Sesiones', tipo: 'n', grupo: 'Sitio web (GA4)', por: por_([GA_, ['Sesiones', 'sessions']]) },
   usuarios_activos: { nombre: 'Usuarios activos', tipo: 'n', grupo: 'Sitio web (GA4)',
@@ -740,8 +756,20 @@ function agregar_(filas, dims) {
   filas.forEach(function (r) {
     var claves = dims.map(function (d) { return String(DIMENSIONES_[d].fn(r)); });
     var k = claves.join('\u0001');
-    if (!grupos[k]) { grupos[k] = { claves: claves, s: sumasVacias_() }; orden.push(k); }
-    Object.keys(METRICAS_BASE_).forEach(function (m) { grupos[k].s[m] += num_(r[m]); });
+    if (!grupos[k]) { grupos[k] = { claves: claves, s: sumasVacias_(), ult: {} }; orden.push(k); }
+    var g = grupos[k];
+    Object.keys(METRICAS_BASE_).forEach(function (m) {
+      if (METRICAS_BASE_[m].agregacion !== 'ultimo') { g.s[m] += num_(r[m]); return; }
+      // Métricas de saldo (ej. seguidores totales): vale el último día con dato; si hay varios clientes ese día, se suman.
+      if (r[m] === '' || r[m] === null || r[m] === undefined) return;
+      var u = g.ult[m];
+      if (!u || r.fecha > u.fecha) g.ult[m] = { fecha: r.fecha, valor: num_(r[m]) };
+      else if (r.fecha === u.fecha) u.valor += num_(r[m]);
+    });
+  });
+  orden.forEach(function (k) {
+    var g = grupos[k];
+    Object.keys(g.ult).forEach(function (m) { g.s[m] = g.ult[m].valor; });
   });
   return { grupos: grupos, orden: orden };
 }
@@ -1278,7 +1306,9 @@ function guardarNarrativaWeb_(usuario, cfg, seccion, texto) {
 
         var impOrg = Math.round(ruido(1800 * k, 0.6));
         fila({ plataforma: 'LinkedIn', categoria: 'organico', canal: 'Organic Social', campana: '', impresiones: impOrg, clics: Math.round(impOrg * ruido(0.02, 0.5)),
-          interacciones: Math.round(impOrg * ruido(0.045, 0.5)), seguidores_nuevos: Math.round(ruido(6 * k, 0.9)) });
+          interacciones: Math.round(impOrg * ruido(0.045, 0.5)), seguidores_nuevos: Math.round(ruido(6 * k, 0.9)),
+          vistas_pagina_li: Math.round(ruido(40 * k, 0.6)), visitantes_unicos_li: Math.round(ruido(22 * k, 0.6)),
+          seguidores_totales: Math.round(1800 * c.escala - i * 4 * c.escala) });
 
         [['PAID_SEARCH', 2.2], ['ORGANIC_SEARCH', 1.8], ['PAID_SOCIAL', 1.4], ['DIRECT_TRAFFIC', 0.8]].forEach(function (g) {
           var leads = Math.round(ruido(g[1] * k, 1));
