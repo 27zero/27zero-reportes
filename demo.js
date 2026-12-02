@@ -12,7 +12,10 @@
       var s = o.getUTCFullYear() + '-' + p(o.getUTCMonth() + 1) + '-' + p(o.getUTCDate());
       if (f.indexOf('HH') !== -1) s += ' ' + p(o.getUTCHours()) + ':' + p(o.getUTCMinutes());
       return s;
-    }
+    },
+    computeDigest: function (alg, txt) { var h = 0; for (var i = 0; i < txt.length; i++) h = (h * 31 + txt.charCodeAt(i)) | 0; return String(h); },
+    base64EncodeWebSafe: function (x) { return String(x) + '________________________________'; },
+    DigestAlgorithm: { SHA_256: 'sha256' }
   };
   var SpreadsheetApp = { getActive: function () { return { getSpreadsheetTimeZone: function () { return 'America/Bogota'; }, getSheetByName: function () { return null; } }; } };
   function log_() {}
@@ -69,6 +72,7 @@ var ENCABEZADOS = {
     'mqls', 'negocios_cierre', 'valor_negocios_cierre', 'negocios_perdidos', 'tipo_negocio', 'etapa_negocio',
     'vistas_pagina_li', 'visitantes_unicos_li', 'seguidores_totales'],
   log: ['momento', 'fuente', 'cliente_id', 'estado', 'filas', 'mensaje'],
+  linkedin_competidores: ['mes', 'cliente_id', 'competidor', 'seguidores_totales', 'nuevos_seguidores', 'publicaciones', 'interacciones'],
   usuarios: ['email', 'nombre', 'rol', 'clientes', 'activo', 'acceso'],
   narrativas: ['clave', 'seccion', 'clientes', 'desde', 'hasta', 'texto', 'autor', 'actualizado']
 };
@@ -617,10 +621,15 @@ function getOpcionesConsulta() {
     });
   }
   var rango = { min: '', max: '' };
-  var su = SpreadsheetApp.getActive().getSheetByName(HOJAS.UNIFICADO);
-  if (su && su.getLastRow() > 1) {
-    var fechas = su.getRange(2, 1, su.getLastRow() - 1, 1).getValues().map(function (r) { return fechaClave_(r[0]); }).filter(String).sort();
-    rango = { min: fechas[0], max: fechas[fechas.length - 1] };
+  var cache = null, claveRango = 'rango_' + versionDatos_();
+  try { cache = CacheService.getScriptCache(); var r0 = cache.get(claveRango); if (r0) rango = JSON.parse(r0); } catch (e) { cache = null; }
+  if (!rango.min) {
+    var su = SpreadsheetApp.getActive().getSheetByName(HOJAS.UNIFICADO);
+    if (su && su.getLastRow() > 1) {
+      var fechas = su.getRange(2, 1, su.getLastRow() - 1, 1).getValues().map(function (r) { return fechaClave_(r[0]); }).filter(String).sort();
+      rango = { min: fechas[0], max: fechas[fechas.length - 1] };
+      if (cache) try { cache.put(claveRango, JSON.stringify(rango), 21600); } catch (e) { /* sin caché */ }
+    }
   }
   var dims = Object.keys(DIMENSIONES_).map(function (k) { return { id: k, nombre: DIMENSIONES_[k].nombre }; });
   var base = Object.keys(METRICAS_BASE_).map(function (k) { return { id: k, nombre: METRICAS_BASE_[k].nombre, grupo: METRICAS_BASE_[k].grupo, ayuda: ayudaMetrica_(k) }; });
@@ -734,17 +743,26 @@ function lunes_(fecha) {
 
 /* ---------- Cálculo ---------- */
 
+var UNIFICADO_EN_MEMORIA_ = null;
+/** Lee datos_unificados una sola vez por ejecución (el resumen mensual hace varias consultas seguidas). */
 function leerUnificado_() {
+  if (UNIFICADO_EN_MEMORIA_) return UNIFICADO_EN_MEMORIA_;
   var sh = SpreadsheetApp.getActive().getSheetByName(HOJAS.UNIFICADO);
   if (!sh || sh.getLastRow() < 2) return [];
   var enc = ENCABEZADOS[HOJAS.UNIFICADO];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, enc.length).getValues().map(function (r) {
+  UNIFICADO_EN_MEMORIA_ = sh.getRange(2, 1, sh.getLastRow() - 1, enc.length).getValues().map(function (r) {
     var o = {};
     enc.forEach(function (h, i) { o[h] = r[i]; });
     o.fecha = fechaClave_(o.fecha);
     o.cliente_id = String(o.cliente_id);
     return o;
   });
+  return UNIFICADO_EN_MEMORIA_;
+}
+
+/** Cambia cada vez que se reconstruye datos_unificados: sirve para invalidar la caché del portal. */
+function versionDatos_() {
+  try { return PropertiesService.getScriptProperties().getProperty('DATOS_VERSION') || 'v0'; } catch (e) { return 'v0'; }
 }
 
 function sumasVacias_() {
@@ -1029,6 +1047,7 @@ function doPost(e) {
     switch (body.accion) {
       case 'opciones':  return json_({ ok: true, datos: opcionesWeb_(usuario) });
       case 'consultar': return json_({ ok: true, datos: consultarWeb_(usuario, body.cfg || {}) });
+      case 'scorecard': return json_({ ok: true, datos: scorecardWeb_(usuario, body.general || {}, body.secciones || []) });
       case 'narrativa_guardar':
         return json_({ ok: true, datos: guardarNarrativaWeb_(usuario, body.cfg || {}, body.seccion, body.texto) });
       case 'usuarios_listar':  return json_({ ok: true, datos: listarUsuariosWeb_(usuario) });
@@ -1189,13 +1208,14 @@ function limpiarCfgWeb_(usuario, cfg) {
   return limpio;
 }
 
-function consultarWeb_(usuario, cfg) {
+function consultarWeb_(usuario, cfg, sinNarrativas) {
   exigirAcceso_(usuario, cfg);
   var limpio = limpiarCfgWeb_(usuario, cfg);
   if (!limpio.metricas.length) throw new Error('Elige al menos una métrica.');
 
   var res = calcularConsulta_(limpio);
   var clave = claveNarrativa_(limpio, res.periodo);
+  if (sinNarrativas) clave = null;
   return {
     encabezado: res.encabezado,
     tipos: res.tipos,
@@ -1205,7 +1225,7 @@ function consultarWeb_(usuario, cfg) {
     comparacion: res.comp,
     avisos: res.avisos,
     nDimensiones: res.encabezado.length - res.tipos.filter(function (t) { return t !== 't'; }).length,
-    narrativas: leerNarrativas_(clave),
+    narrativas: clave ? leerNarrativas_(clave) : {},
     puedeEditarNarrativa: puedeEditarNarrativa_(usuario)
   };
 }
@@ -1339,6 +1359,97 @@ function guardarUsuarioWeb_(usuario, datos) {
   return listarUsuariosWeb_(usuario);
 }
 
+/* ---------- Resumen mensual en una sola llamada ---------- */
+
+/**
+ * Calcula todas las secciones del resumen mensual en una sola ejecución (los datos se leen una vez)
+ * y guarda el resultado en caché hasta que cambian los datos o el día. Las narrativas nunca se guardan
+ * en caché: siempre se leen al momento.
+ */
+function scorecardWeb_(usuario, general, secciones) {
+  general.vista = 'scorecard';
+  var resGeneral = consultarWeb_(usuario, general);
+  var clientes = limpiarCfgWeb_(usuario, general).clientes; // ya recortado a lo que el usuario puede ver
+  var hoy = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd');
+  var lista = (secciones || []).slice(0, 25).map(function (s) {
+    var cfg = s.cfg || {};
+    cfg.vista = 'scorecard';
+    cfg.clientes = clientes; // cada sección usa exactamente los clientes del resumen
+    return { id: String(s.id), cfg: cfg };
+  });
+  var huella = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify([clientes, hoy, lista, general.periodo, general.desde, general.hasta, general.comparar]))).slice(0, 32);
+  var clave = 'sc_' + versionDatos_() + '_' + huella;
+
+  var guardado = leerCacheGrande_(clave);
+  if (guardado) return { general: resGeneral, secciones: guardado, competidores: leerCompetidores_(clientes, resGeneral.periodo, resGeneral.comparacion), cache: true };
+
+  var out = {};
+  lista.forEach(function (s) {
+    try { out[s.id] = { datos: consultarWeb_(usuario, s.cfg, true) }; }
+    catch (e) { out[s.id] = { error: e.message }; }
+  });
+  guardarCacheGrande_(clave, out, 21600);
+  return { general: resGeneral, secciones: out, competidores: leerCompetidores_(clientes, resGeneral.periodo, resGeneral.comparacion), cache: false };
+}
+
+/**
+ * Competencia de LinkedIn: LinkedIn no la entrega por API, así que se carga a mano cada mes en la
+ * pestaña linkedin_competidores (pegando la exportación de LinkedIn › Analytics › Competitors).
+ * Por competidor: seguidores al último mes del periodo; nuevos seguidores, publicaciones e
+ * interacciones sumados en los meses del periodo. Lo mismo para el periodo de comparación.
+ */
+function leerCompetidores_(clientes, periodo, comparacion) {
+  var sh = hoja_('linkedin_competidores');
+  if (sh.getLastRow() < 2) return { filas: [], meses: [] };
+  var enc = ENCABEZADOS.linkedin_competidores;
+  var datos = sh.getRange(2, 1, sh.getLastRow() - 1, enc.length).getValues();
+  var mesDe = function (v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'yyyy-MM') : String(v).trim().slice(0, 7); };
+  function resumir(ini, fin) {
+    var m0 = ini.slice(0, 7), m1 = fin.slice(0, 7), porComp = {}, meses = {};
+    datos.forEach(function (r) {
+      var mes = mesDe(r[0]), cli = String(r[1]).trim(), comp = String(r[2]).trim();
+      if (!comp || mes < m0 || mes > m1 || clientes.indexOf(cli) === -1) return;
+      meses[mes] = true;
+      var c = porComp[comp] || (porComp[comp] = { competidor: comp, seguidores: '', mesSeg: '', nuevos: 0, publicaciones: 0, interacciones: 0 });
+      if (r[3] !== '' && mes >= c.mesSeg) { c.seguidores = num_(r[3]); c.mesSeg = mes; }
+      c.nuevos += num_(r[4]); c.publicaciones += num_(r[5]); c.interacciones += num_(r[6]);
+    });
+    return { porComp: porComp, meses: Object.keys(meses).sort() };
+  }
+  var act = resumir(periodo.inicio, periodo.fin);
+  var prev = comparacion ? resumir(comparacion.inicio, comparacion.fin) : { porComp: {} };
+  var filas = Object.keys(act.porComp).map(function (k) {
+    var a = act.porComp[k], p = prev.porComp[k];
+    return { competidor: k, seguidores: a.seguidores, nuevos: a.nuevos, publicaciones: a.publicaciones, interacciones: a.interacciones,
+      seguidoresPrev: p ? p.seguidores : '', nuevosPrev: p ? p.nuevos : '' };
+  }).sort(function (x, y) { return (y.seguidores || 0) - (x.seguidores || 0); });
+  return { filas: filas, meses: act.meses };
+}
+
+/** CacheService guarda hasta 100 KB por clave: los resultados grandes se parten en trozos. */
+function guardarCacheGrande_(clave, valor, segundos) {
+  try {
+    var txt = JSON.stringify(valor), tam = 90000, partes = {};
+    var n = Math.ceil(txt.length / tam);
+    if (n > 20) return; // demasiado grande: no se guarda
+    for (var i = 0; i < n; i++) partes[clave + '_' + i] = txt.slice(i * tam, (i + 1) * tam);
+    partes[clave] = String(n);
+    CacheService.getScriptCache().putAll(partes, segundos);
+  } catch (e) { /* sin caché: no pasa nada */ }
+}
+function leerCacheGrande_(clave) {
+  try {
+    var cache = CacheService.getScriptCache(), n = Number(cache.get(clave));
+    if (!n) return null;
+    var claves = [];
+    for (var i = 0; i < n; i++) claves.push(clave + '_' + i);
+    var partes = cache.getAll(claves), txt = '';
+    for (var j = 0; j < n; j++) { if (!partes[claves[j]]) return null; txt += partes[claves[j]]; }
+    return JSON.parse(txt);
+  } catch (e) { return null; }
+}
+
   /* ---------- Datos de ejemplo (inventados) ---------- */
   var semilla = 27;
   function azar() { semilla = (semilla * 16807) % 2147483647; return (semilla - 1) / 2147483646; }
@@ -1438,6 +1549,13 @@ function guardarUsuarioWeb_(usuario, datos) {
     return NARRATIVAS_DEMO[k];
   };
   listarConsultas_ = function () { return []; };
+  // Competencia de LinkedIn (en el portal real se pega a mano en la pestaña linkedin_competidores)
+  leerCompetidores_ = function (clientes, periodo, comparacion) {
+    var base = [['Doctums (demo)', 4301, 42, 12, 860], ['Competidor A', 12850, 95, 20, 2100], ['Competidor B', 7420, 31, 8, 640], ['Competidor C', 3110, 12, 5, 210]];
+    return { meses: [periodo.fin.slice(0, 7)], filas: base.map(function (b) {
+      return { competidor: b[0], seguidores: b[1], nuevos: b[2], publicaciones: b[3], interacciones: b[4], seguidoresPrev: b[1] - b[2], nuevosPrev: Math.round(b[2] * 0.9) };
+    }) };
+  };
   var FILAS_DEMO = null;
   leerUnificado_ = function () { if (!FILAS_DEMO) FILAS_DEMO = generarFilas(); return FILAS_DEMO; };
   todosLosClientes_ = function () { return CLIENTES_DEMO.map(function (c) { return { id: c.id, nombre: c.nombre, marca: c.marca }; }); };
@@ -1476,6 +1594,8 @@ function guardarUsuarioWeb_(usuario, datos) {
             ok(consultarWeb_(USUARIO_DEMO, cfg || {}));
           } else if (accion === 'narrativa_guardar') {
             ok(guardarNarrativaWeb_(USUARIO_DEMO, cfg || {}, extra && extra.seccion, extra && extra.texto));
+          } else if (accion === 'scorecard') {
+            ok(scorecardWeb_(USUARIO_DEMO, (extra && extra.general) || {}, (extra && extra.secciones) || []));
           } else if (accion === 'usuarios_listar') {
             ok(listarUsuariosWeb_(USUARIO_DEMO));
           } else if (accion === 'usuario_guardar') {
