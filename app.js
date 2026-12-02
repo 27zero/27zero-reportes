@@ -680,8 +680,7 @@
     { id: 'lia', titulo: 'Pauta · LinkedIn Ads', pla: ['LinkedIn Ads'], met: ['impresiones', 'clics', 'ctr', 'inversion', 'cpc', 'leads', 'cpl'] },
     { id: 'lio', titulo: 'LinkedIn · Página de empresa', pla: ['LinkedIn'],
       met: ['seguidores_totales', 'seguidores_nuevos', 'impresiones', 'clics', 'interacciones', 'tasa_interaccion', 'vistas_pagina_li', 'visitantes_unicos_li'],
-      notas: { seguidores_totales: 'Al último día del periodo', impresiones: 'Solo orgánico; lo patrocinado va en LinkedIn Ads',
-        visitantes_unicos_li: 'Suma de visitantes únicos por día' } },
+      notas: { seguidores_totales: 'Al último día del periodo', impresiones: 'Solo orgánico; lo patrocinado va en LinkedIn Ads' } },
   ];
   var SC_DETALLE = [
     { id: 'tipos', titulo: 'Negocios por tipo', pla: ['HubSpot'], dim: ['tipo_negocio'], met: ['negocios_cierre', 'valor_negocios_cierre'], sub: 'HubSpot · por fecha de cierre' },

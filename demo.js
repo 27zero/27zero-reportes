@@ -267,7 +267,15 @@ function hoja_(nombre) {
       sh.getRange(1, desde + 1, sh.getMaxRows(), enc.length - desde).clearFormat();
     }
     var actual = sh.getRange(1, 1, 1, enc.length).getValues()[0];
-    if (actual.join('|') !== enc.join('|')) sh.getRange(1, 1, 1, enc.length).setValues([enc]).setFontWeight('bold').setBackground('#EDEDED');
+    if (actual.join('|') !== enc.join('|')) {
+      // Columnas que cambian de nombre (nuevas): sin formato heredado, para que los números no se lean como fechas.
+      enc.forEach(function (h, i) {
+        if (String(actual[i]) !== h && h !== 'fecha' && h !== 'actualizado' && sh.getMaxRows() > 1) {
+          sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('#,##0.########');
+        }
+      });
+      sh.getRange(1, 1, 1, enc.length).setValues([enc]).setFontWeight('bold').setBackground('#EDEDED');
+    }
   }
   if (enc && sh.getLastRow() === 0) {
     sh.getRange(1, 1, 1, enc.length).setValues([enc]).setFontWeight('bold').setBackground('#EDEDED');
@@ -491,7 +499,7 @@ var METRICAS_BASE_ = {
     formula: 'Valor al último día del periodo', por: por_([LIO_, ['Seguidores totales', 'networkSizes · firstDegreeSize']]) },
   vistas_pagina_li: { nombre: 'Vistas de la página', tipo: 'n', grupo: 'Pauta y LinkedIn',
     por: por_([LIO_, ['Vistas de página', 'organizationPageStatistics · allPageViews.pageViews']]) },
-  visitantes_unicos_li: { nombre: 'Visitantes únicos (suma diaria)', tipo: 'n', grupo: 'Pauta y LinkedIn',
+  visitantes_unicos_li: { nombre: 'Visitantes únicos', tipo: 'n', grupo: 'Pauta y LinkedIn',
     por: por_([LIO_, ['Visitantes únicos', 'organizationPageStatistics · allPageViews.uniquePageViews']]) },
 
   sesiones: { nombre: 'Sesiones', tipo: 'n', grupo: 'Sitio web (GA4)', por: por_([GA_, ['Sesiones', 'sessions']]) },
