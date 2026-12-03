@@ -944,31 +944,34 @@
     pintarNarrativas();
   }
 
-  /* ---------- Competencia de LinkedIn (carga manual en la hoja) ---------- */
+  /* ---------- Competencia de LinkedIn (la lee cada mes una tarea programada desde LinkedIn › Competencia) ---------- */
   var COMP_COLS = [
-    ['competidor', ['Competidor', 'Competitor'], 't'], ['seguidores', ['Seguidores totales', 'Total followers'], 'n'],
-    ['nuevos', ['Nuevos seguidores', 'New followers'], 'n'], ['publicaciones', ['Publicaciones', 'Posts'], 'n'],
-    ['interacciones', ['Interacciones', 'Engagements'], 'n']
+    ['seguidores', ['Seguidores', 'Followers'], false], ['nuevos', ['Nuevos seguidores', 'New followers'], true],
+    ['publicaciones', ['Publicaciones', 'Posts'], true], ['comentarios', ['Comentarios', 'Comments'], true],
+    ['reacciones', ['Reacciones', 'Reactions'], true]
   ];
   function textoMeses(c) { return c && c.meses && c.meses.length ? c.meses.join(', ') : ''; }
+  function pctComp(f, k) { var v = f[k + 'Pct']; return typeof v === 'number' ? v / 100 : ''; }
+  function nombreComp(f) { return f.propio ? f.competidor + L(' (tú)', ' (you)') : f.competidor; }
   function htmlCompetidores(c, res) {
     if (!c) return ''; // API anterior: la sección aún no existe
-    var titulo = L('LinkedIn · Competencia', 'LinkedIn · Competitors');
+    var cab = '<div class="card-head comp-head"><div><div class="eyebrow">' + esc(L('LinkedIn · Esfuerzos', 'LinkedIn efforts')) + '</div>' +
+      '<h3 class="comp-title">' + esc(L('Análisis de competencia', 'Competitor analysis')) + '</h3></div>';
     if (!c.filas.length) {
-      return '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(titulo) + '</div></div><p class="hint">' +
-        esc(L('Aún no hay datos de competencia para este periodo. LinkedIn no los entrega por API: cada mes se exportan desde LinkedIn › Análisis › Competencia y se pegan en la pestaña linkedin_competidores de la hoja.',
-          'No competitor data for this period yet. LinkedIn does not provide it through its API: each month it is exported from LinkedIn › Analytics › Competitors and pasted into the linkedin_competidores tab of the sheet.')) + '</p></div>';
+      return '<div class="card sc-card comp-card">' + cab + '</div><p class="hint">' +
+        esc(L('Aún no hay datos de competencia para este periodo. Se cargan solos el día 1 de cada mes desde LinkedIn › Análisis › Competencia.',
+          'No competitor data for this period yet. It loads automatically on the 1st of each month from LinkedIn › Analytics › Competitors.')) + '</p></div>';
     }
-    var th = COMP_COLS.map(function (k) { return '<th class="' + (k[2] === 't' ? '' : 'num') + '">' + esc(T(k[1])) + '</th>'; }).join('') +
-      '<th class="num">' + esc(L('Var. seguidores', 'Follower change')) + '</th>';
+    var th = '<th>' + esc(L('Competidor', 'Competitor')) + '</th>' + COMP_COLS.map(function (k) {
+      return '<th class="num">' + esc(T(k[1])) + (k[2] ? ' <span class="comp-d">(Δ%)</span>' : '') + '</th>'; }).join('');
     var cuerpo = c.filas.map(function (f) {
-      var d = typeof f.seguidores === 'number' && typeof f.seguidoresPrev === 'number' && f.seguidoresPrev ? (f.seguidores - f.seguidoresPrev) / f.seguidoresPrev : '';
-      return '<tr>' + COMP_COLS.map(function (k) { return '<td class="' + (k[2] === 't' ? '' : 'num') + '">' + (k[2] === 't' ? '<b>' + esc(f[k[0]]) + '</b>' : fmt(f[k[0]], 'n')) + '</td>'; }).join('') +
-        '<td class="num">' + delta(d, 'seguidores_totales') + '</td></tr>';
+      return '<tr' + (f.propio ? ' class="comp-propio"' : '') + '><td><b>' + esc(nombreComp(f)) + '</b></td>' + COMP_COLS.map(function (k) {
+        return '<td class="num">' + fmt(f[k[0]], 'n') + (k[2] ? '<div class="comp-delta">' + delta(pctComp(f, k[0]), k[0]) + '</div>' : '') + '</td>';
+      }).join('') + '</tr>';
     }).join('');
-    return '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(titulo) + '</div><span class="hint">' +
+    return '<div class="card sc-card comp-card">' + cab + '<span class="hint">' +
       esc(L('LinkedIn › Análisis › Competencia · ', 'LinkedIn › Analytics › Competitors · ') + textoMeses(c)) + '</span></div>' +
-      '<div class="table-wrap sc-wrap"><table><thead><tr>' + th + '</tr></thead><tbody>' + cuerpo + '</tbody></table></div></div>';
+      '<div class="table-wrap sc-wrap"><table class="comp-table"><thead><tr>' + th + '</tr></thead><tbody>' + cuerpo + '</tbody></table></div></div>';
   }
 
   /** Filas de una tabla de detalle, ordenadas de mayor a menor y sin filas en cero. */
@@ -1012,8 +1015,14 @@
     });
     if (sc.competidores && sc.competidores.filas.length) {
       filas.push([], [L('LinkedIn · Competencia', 'LinkedIn · Competitors') + ' (' + textoMeses(sc.competidores) + ')']);
-      filas.push(COMP_COLS.map(function (k) { return T(k[1]); }));
-      sc.competidores.filas.forEach(function (f) { filas.push(COMP_COLS.map(function (k) { return k[2] === 't' ? f[k[0]] : num(f[k[0]]); })); });
+      var cabC = [L('Competidor', 'Competitor')];
+      COMP_COLS.forEach(function (k) { cabC.push(T(k[1])); if (k[2]) cabC.push(T(k[1]) + ' Δ%'); });
+      filas.push(cabC);
+      sc.competidores.filas.forEach(function (f) {
+        var fila = [nombreComp(f)];
+        COMP_COLS.forEach(function (k) { fila.push(num(f[k[0]])); if (k[2]) fila.push(num(pctComp(f, k[0]))); });
+        filas.push(fila);
+      });
     }
     SC_DETALLE.forEach(function (def) {
       var r = sc.det[def.id].r, det = scFilasDetalle(r);
@@ -1368,9 +1377,36 @@
 
     var comp = sc.competidores;
     if (comp && comp.filas.length) {
-      tabla(L('LinkedIn · Competencia', 'LinkedIn · Competitors'), textoMeses(comp), COMP_COLS.map(function (k) { return txtPdf(T(k[1])); }),
-        comp.filas.map(function (f) { return COMP_COLS.map(function (k) { return k[2] === 't' ? txtPdf(f[k[0]]) : txtPdf(fmtTxt(f[k[0]], 'n')); }); }),
-        { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } } });
+      var cuerpoC = comp.filas.map(function (f) {
+        return [txtPdf(nombreComp(f))].concat(COMP_COLS.map(function (k) {
+          return txtPdf(fmtTxt(f[k[0]], 'n')) + (k[2] ? '\n' + txtPdf(deltaTxt(pctComp(f, k[0]))) : '');
+        }));
+      });
+      var acento = rgb(marca.acento), acentoTxt = claro(marca.acento) ? [30, 30, 30] : [255, 255, 255];
+      tabla(L('LinkedIn · Análisis de competencia', 'LinkedIn efforts · Competitor analysis'), textoMeses(comp),
+        [txtPdf(L('Competidor', 'Competitor'))].concat(COMP_COLS.map(function (k) { return txtPdf(T(k[1]) + (k[2] ? ' (Δ%)' : '')); })), cuerpoC,
+        { columnStyles: { 0: { cellWidth: 150 }, 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
+          didParseCell: function (data) {
+            if (data.section !== 'body') return;
+            var f = comp.filas[data.row.index];
+            if (f && f.propio) { data.cell.styles.fillColor = acento; data.cell.styles.textColor = acentoTxt; data.cell.styles.fontStyle = 'bold'; }
+          },
+          didDrawCell: function (data) {
+            // pinta el Δ% (segunda línea) en verde o rojo, salvo en la fila propia resaltada
+            if (data.section !== 'body' || data.column.index < 2) return;
+            var f = comp.filas[data.row.index], k = COMP_COLS[data.column.index - 1];
+            if (!f || f.propio || !k || !k[2]) return;
+            var v = pctComp(f, k[0]), t = deltaTxt(v);
+            var lineas = data.cell.text || [];
+            if (lineas.length < 2) return;
+            var fs = data.cell.styles.fontSize, lh = fs * 1.15;
+            var yy = data.cell.y + data.cell.padding('top') + lh * 2 - (lh - fs) - 1;
+            var fc = data.cell.styles.fillColor; if (Array.isArray(fc)) doc.setFillColor(fc[0], fc[1], fc[2]); else if (typeof fc === 'number') doc.setFillColor(fc); else doc.setFillColor(255, 255, 255);
+            var ancho = doc.getTextWidth(t) + 2;
+            doc.rect(data.cell.x + data.cell.width - data.cell.padding('right') - ancho, yy - fs + 1, ancho, fs + 1, 'F');
+            var c3 = colorDelta(v, k[0]); doc.setTextColor(c3[0], c3[1], c3[2]);
+            doc.text(t, data.cell.x + data.cell.width - data.cell.padding('right'), yy, { align: 'right' });
+          } });
     }
 
     var LIMITE = 30;
