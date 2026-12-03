@@ -149,6 +149,9 @@
       case 'este_mes': ini = Date.UTC(y, m, 1); break;
       case 'mes_pasado': ini = Date.UTC(y, m - 1, 1); fin = Date.UTC(y, m, 1) - DIA; break;
       case 'este_anio': ini = Date.UTC(y, 0, 1); break;
+      case 'anio_pasado': ini = Date.UTC(y - 1, 0, 1); fin = Date.UTC(y, 0, 1) - DIA; break;
+      case 'ultimos_12m': ini = Date.UTC(y - 1, m, d); break;
+      case 'ultimos_24m': ini = Date.UTC(y - 2, m, d); break;
       default: ini = ayer - 29 * DIA;
     }
     if (ini > fin) ini = fin;
