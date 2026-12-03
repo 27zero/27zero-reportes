@@ -468,6 +468,7 @@
   function filaTotales(res) { return res.nDimensiones ? res.total : res.filas[0]; }
 
   function pintarKpis(cols, res) {
+    $('kpis').classList.remove('kpis-sc'); $('results').classList.remove('perfil-doctums');
     var fila = filaTotales(res);
     if (!fila || !fila.length) { $('kpis').innerHTML = ''; return; }
     $('kpis').innerHTML = cols.filter(function (c) { return c.rol === 'act'; }).slice(0, 8).map(function (c) {
@@ -793,7 +794,7 @@
     { id: 'blogposts', titulo: ['Top artículos del blog por vistas', 'Top blog posts by views'], pla: [GAP], dim: ['pagina'], met: ['vistas', 'usuarios_activos'], filtro: '/blog/', sub: ['Google Analytics 4 · rutas /blog/', 'Google Analytics 4 · /blog/ paths'] }
   ];
   var SC_DESTACADOS = [['crm', 'mqls'], ['crm', 'negocios_ganados'], ['crm', 'tasa_cierre'], ['crm', 'valor_negocios'],
-    ['sitio', 'usuarios_activos'], ['sitio', 'tasa_rebote'], ['ads', 'inversion'], ['lio', 'seguidores_nuevos']];
+    ['sitio', 'usuarios_activos'], ['sitio', 'tasa_rebote'], ['ads', 'inversion'], ['lio', 'seguidores_totales']];
   var SC_SIN_VERSION = ['Pendiente: publicar la nueva versión de la API (Apps Script)', 'Pending: publish the new API version (Apps Script)'];
 
   /** Métricas y dimensiones que el servidor todavía no conoce (API sin publicar): se muestran como pendientes. */
@@ -883,63 +884,119 @@
     }).then(function () { $('btnConsultar').disabled = false; cargando(false); });
   }
 
+  /* ---------- Resumen mensual con formato de presentación: secciones con tarjetas ---------- */
+  // Mismo orden que el scorecard que Doctums presenta (Executive highlights, Pipeline, Website, Blog…).
+  var SC_BLOQUES = [
+    { id: 'pipeline', eyebrow: ['Pipeline', 'Pipeline'], titulo: ['Pipeline y negocios', 'Pipeline / Bookings'],
+      grupos: [{ sec: 'crm', met: ['mqls', 'negocios_creados', 'negocios_cierre', 'negocios_ganados', 'negocios_perdidos', 'tasa_cierre', 'valor_negocios', 'leads'] }],
+      listas: [{ det: 'tipos', titulo: ['Negocios por tipo', 'Deals by type'], max: 8 }, { det: 'etapas', titulo: ['Negocios por etapa', 'Deals by stage'], max: 8 }],
+      fuente: ['HubSpot · negocios por fecha de cierre; MQLs por fecha de entrada a la etapa MQL.', 'HubSpot · deals by close date; MQLs by the date they entered the MQL stage.'] },
+    { id: 'web', eyebrow: ['Sitio web y contenido', 'Website & content'], titulo: ['Rendimiento del sitio web', 'Website & Content Performance'],
+      grupos: [{ sec: 'sitio', met: ['usuarios_activos', 'sesiones', 'vistas', 'tasa_rebote', 'tiempo_prom_usuario', 'tasa_participacion'] }],
+      listas: [{ det: 'paginas', titulo: ['Top 5 páginas (vistas)', 'Top 5 pages (views)'], max: 5 }, { det: 'referencias', titulo: ['Top 5 referencias (sesiones)', 'Top 5 referrers (sessions)'], max: 5 }],
+      fuente: ['Google Analytics 4 · todo el sitio. Usuarios activos: total exacto del periodo.', 'Google Analytics 4 · whole site. Active users: exact total for the period.'] },
+    { id: 'blog', eyebrow: ['Sitio web y contenido', 'Website & content'], titulo: ['Rendimiento del blog', 'Blog Performance'],
+      grupos: [{ sec: 'blog', met: ['vistas', 'usuarios_activos', 'tiempo_prom_usuario', 'tasa_rebote'] }],
+      listas: [{ det: 'blogposts', titulo: ['Top 5 artículos (vistas)', 'Top 5 blog posts (views)'], max: 5, ancho: true }],
+      fuente: ['Google Analytics 4 · páginas con /blog/ en la ruta. Usuarios: suma por página y día.', 'Google Analytics 4 · pages with /blog/ in the path. Users: sum by page and day.'] },
+    { id: 'pauta', eyebrow: ['Desempeño de campañas', 'Campaign performance'], titulo: ['Pauta', 'Paid Media'],
+      grupos: [{ sec: 'ads', titulo: ['Google Ads', 'Google Ads'], met: ['inversion', 'impresiones', 'clics', 'ctr', 'cpc', 'conversiones', 'cpa'] },
+        { sec: 'lia', titulo: ['LinkedIn Ads', 'LinkedIn Ads'], met: ['inversion', 'impresiones', 'clics', 'ctr', 'cpc', 'leads', 'cpl'] }],
+      fuente: ['Google Ads y LinkedIn Ads, en la moneda de cada cuenta.', 'Google Ads and LinkedIn Ads, in each account’s currency.'] },
+    { id: 'linkedin', eyebrow: ['LinkedIn', 'LinkedIn efforts'], titulo: ['Métricas de la página', 'Metrics'],
+      grupos: [{ sec: 'lio', met: ['seguidores_totales', 'seguidores_nuevos', 'impresiones', 'interacciones', 'tasa_interaccion', 'clics', 'vistas_pagina_li', 'visitantes_unicos_li'] }],
+      fuente: ['LinkedIn · página de empresa, solo orgánico (lo patrocinado va en Pauta). Seguidores totales al último día del periodo.', 'LinkedIn · company page, organic only (sponsored is under Paid Media). Total followers on the last day of the period.'] },
+    { id: 'competencia', eyebrow: ['LinkedIn', 'LinkedIn efforts'], titulo: ['Análisis de competencia', 'Competitor Analysis'], competencia: true }
+  ];
+
+  /** Perfil visual por cliente: Doctums usa su guía de marca (Georgia + Montserrat, barra amarilla→cian). */
+  function perfilCliente() {
+    var ids = ultimo && ultimo.cfg ? ultimo.cfg.clientes : [];
+    return ids.length === 1 && /doctums/i.test(ids[0]) ? 'doctums' : '';
+  }
+
+  function kpiDe(sc, sec, met) {
+    var s = sc.secs[sec];
+    if (!s || !s.conDatos) return null;
+    var f = s.filas.filter(function (x) { return x.metrica === met; })[0];
+    return f && typeof f.valor === 'number' ? f : null;
+  }
+  function htmlTarjeta(f, comparar) {
+    return '<div class="sk"><div class="sk-val">' + fmt(f.valor, f.tipo) + '</div><div class="sk-lbl">' + esc(nombreFila(f)) + '</div>' +
+      (comparar && f.delta !== '' ? '<div class="sk-delta">' + delta(f.delta, f.metrica) + ' <span class="sk-prev">vs ' + fmt(f.prev, f.tipo) + '</span></div>' : '') + '</div>';
+  }
+  function gridTarjetas(lista, comparar, hasta7) {
+    var n = lista.length;
+    return '<div class="sk-grid" style="--cols:' + (n <= (hasta7 ? 7 : 6) ? n : 4) + '">' + lista.map(function (f) { return htmlTarjeta(f, comparar); }).join('') + '</div>';
+  }
+  function htmlCabSeccion(eyebrow, titulo, extra) {
+    return '<div class="sd-head"><div><div class="sd-eyebrow">' + esc(T(eyebrow)) + '</div><h2 class="sd-title">' + esc(T(titulo)) + '</h2></div>' + (extra || '') + '</div>';
+  }
+  /** Lista compacta (top N) a partir de una tabla de detalle. */
+  function datosLista(sc, l) {
+    var d = sc.det[l.det]; if (!d) return null;
+    var filas = scFilasDetalle(d.r);
+    if (!filas.length) return { vacia: true, r: d.r };
+    var cols = columnas(d.r.res, d.r.cfg), dims = cols.filter(function (c) { return c.tipo === 't'; }), mets = cols.filter(function (c) { return c.tipo !== 't'; });
+    return { filas: filas, dims: dims, mets: mets };
+  }
+  function htmlLista(sc, l) {
+    var d = datosLista(sc, l); if (!d) return '';
+    var cab = '<div class="sl-title">' + esc(T(l.titulo)) + '</div>';
+    if (d.vacia) return '<div class="sl">' + cab + '<p class="hint">' + esc(d.r && d.r.sinVersion ? T(SC_SIN_VERSION) + '.' : L('Sin datos en el periodo.', 'No data in the period.')) + '</p></div>';
+    function fila(f, k) {
+      return '<div class="sl-row' + (k % 2 ? '' : ' sl-z') + '"><span class="sl-lbl">' + d.dims.map(function (c) { return fmt(f[c.i], 't'); }).join(' · ') + '</span>' +
+        d.mets.map(function (c) { return '<span class="sl-num">' + fmt(f[c.i], c.tipo) + '</span>'; }).join('') + '</div>';
+    }
+    var cabCols = d.mets.length > 1 ? '<div class="sl-row sl-cols"><span class="sl-lbl"></span>' + d.mets.map(function (c) { return '<span class="sl-num">' + esc(c.nombre) + '</span>'; }).join('') + '</div>' : '';
+    var primeras = d.filas.slice(0, l.max).map(function (f, k) { return fila(f, k); }).join(''), resto = d.filas.slice(l.max);
+    return '<div class="sl' + (l.ancho ? ' sl-ancho' : '') + '">' + cab + cabCols + primeras +
+      (resto.length ? '<details class="sl-mas"><summary>' + esc(L('Ver las ' + d.filas.length, 'Show all ' + d.filas.length)) + '</summary>' + resto.map(function (f, k) { return fila(f, k + l.max); }).join('') + '</details>' : '') + '</div>';
+  }
+  function notasBloque(sc, b) {
+    var pend = [];
+    (b.grupos || []).forEach(function (g) { (sc.secs[g.sec].faltan || []).forEach(function (p) { pend.push(nombreMetrica(p.metrica, p.metrica)); }); });
+    return '<p class="sd-fuente">' + esc(T(b.fuente) || '') + (pend.length ? ' ' + esc(T(SC_SIN_VERSION) + ': ' + pend.join(', ') + '.') : '') + '</p>';
+  }
+
   function pintarScorecard() {
-    var cfg = ultimo.cfg, res = ultimo.res, sc = ultimo.sc;
+    var cfg = ultimo.cfg, res = ultimo.res, sc = ultimo.sc, comparar = !!res.comparacion;
     aplicarMarca();
+    var perfil = perfilCliente();
+    $('results').classList.toggle('perfil-doctums', perfil === 'doctums');
+    if (perfil === 'doctums') cargarFuente('Montserrat');
     $('resEyebrow').textContent = nombresClientes(cfg).join(' · ');
-    $('resTitulo').textContent = L('Resumen mensual.', 'Monthly scorecard.');
+    $('resTitulo').textContent = L('Scorecard de marketing', 'Marketing KPI Scorecard') + (perfil === 'doctums' ? '' : '.');
     $('resSub').textContent = textoPeriodo(cfg, res);
     $('avisos').innerHTML = '';
     ['chartCard', 'tableCard', 'vacio'].forEach(function (id) { $(id).classList.add('hidden'); });
     ['btnGuardar', 'btnLink', 'btnCsv', 'btnPdf'].forEach(function (b) { $(b).disabled = false; });
-    var H = { kpi: L('KPI', 'KPI'), valor: L('Valor', 'Value'), ant: L('Anterior', 'Previous'), varr: L('Var.', 'Change'), nota: L('Nota', 'Note') };
 
-    // Destacados arriba (como "Executive highlights")
-    $('kpis').innerHTML = SC_DESTACADOS.map(function (d) {
-      var s = sc.secs[d[0]], f = s && s.conDatos && s.filas.filter(function (x) { return x.metrica === d[1]; })[0];
-      if (!f) return '';
-      return '<div class="kpi"><div class="k-lbl">' + esc(nombreFila(f)) + '</div><div class="k-val">' + fmt(f.valor, f.tipo) + '</div>' +
-        (res.comparacion ? '<div class="k-delta">' + delta(f.delta, f.metrica) + ' <span class="k-prev">vs ' + fmt(f.prev, f.tipo) + '</span></div>' : '') + '</div>';
-    }).join('');
+    // Executive highlights (el análisis escrito queda justo debajo, como el "Watch:" de la presentación)
+    var dest = SC_DESTACADOS.map(function (d) { return kpiDe(sc, d[0], d[1]); }).filter(Boolean);
+    $('kpis').classList.add('kpis-sc');
+    $('kpis').innerHTML = '<section class="sd">' + htmlCabSeccion(['Resumen', 'Summary'], ['Resumen ejecutivo', 'Executive Highlights']) +
+      (dest.length ? gridTarjetas(dest, comparar)
+        : '<p class="hint">' + esc(L('Sin datos en el periodo.', 'No data in the period.')) + '</p>') + '</section>';
 
     var html = '';
-    SC_SECCIONES.forEach(function (def) {
-      var s = sc.secs[def.id];
-      var filas = '';
-      if (s.conDatos) {
-        filas = s.filas.map(function (f) {
-          return '<tr><td>' + esc(nombreFila(f)) + '</td><td class="num"><b>' + fmt(f.valor, f.tipo) + '</b></td><td class="num">' + fmt(f.prev, f.tipo) +
-            '</td><td class="num">' + delta(f.delta, f.metrica) + '</td><td class="sc-nota">' + esc(T(f.nota)) + '</td></tr>';
-        }).join('');
-      } else if (def.met && !s.sinVersion) {
-        filas = '<tr class="sc-pend"><td colspan="5">' + esc(s.error ? L('No se pudo consultar: ', 'Could not load: ') + s.error : L('Sin datos de esta fuente para este cliente en el periodo.', 'No data from this source for this client in the period.')) + '</td></tr>';
-      }
-      filas += (s.faltan || []).map(function (p) {
-        return '<tr class="sc-pend"><td>' + esc(nombreMetrica(p.metrica, p.metrica)) + '</td><td class="num">–</td><td class="num">–</td><td class="num">–</td><td class="sc-nota">' + esc(T(SC_SIN_VERSION)) + '</td></tr>';
-      }).join('');
-      html += '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(T(def.titulo)) + '</div></div>' +
-        '<div class="table-wrap sc-wrap"><table class="sc-tabla"><colgroup><col style="width:34%"><col style="width:13%"><col style="width:13%"><col style="width:11%"><col style="width:29%"></colgroup><thead><tr><th>' + H.kpi + '</th><th class="num">' + H.valor + '</th><th class="num">' + H.ant + '</th><th class="num">' + H.varr + '</th><th>' + H.nota + '</th></tr></thead><tbody>' +
-        filas + '</tbody></table></div></div>';
-      if (def.id === 'lio') html += htmlCompetidores(sc.competidores, res);
-    });
-
-    SC_DETALLE.forEach(function (def) {
-      var d = sc.det[def.id], r = d.r;
-      var filas2 = scFilasDetalle(r);
-      if (!filas2.length) {
-        html += '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(T(def.titulo)) + '</div></div><p class="hint">' +
-          esc(r && r.sinVersion ? T(SC_SIN_VERSION) + '.' : r && r.error ? L('No se pudo consultar: ', 'Could not load: ') + r.error.message : L('Sin datos en el periodo.', 'No data in the period.')) + '</p></div>';
-        return;
-      }
-      var res2 = r.res, cols = columnas(res2, r.cfg);
-      var th = '<th class="num">#</th>' + cols.map(function (c) { return '<th class="' + (c.tipo === 't' ? '' : 'num') + '">' + esc(c.nombre) + '</th>'; }).join('');
-      var cuerpo = filas2.map(function (f, k) {
-        return '<tr><td class="num">' + (k + 1) + '</td>' + cols.map(function (c) { return '<td class="' + (c.tipo === 't' ? 'sc-larga' : 'num') + '">' + fmt(f[c.i], c.tipo) + '</td>'; }).join('') + '</tr>';
-      }).join('');
-      var tot = res2.total && res2.total.length ? '<tr class="total"><td></td>' + cols.map(function (c, k) {
-        return '<td class="' + (c.tipo === 't' ? '' : 'num') + '">' + (k === 0 ? 'Total' : c.tipo === 't' ? '' : fmt(res2.total[c.i], c.tipo)) + '</td>'; }).join('') + '</tr>' : '';
-      html += '<div class="card sc-card"><div class="card-head"><div class="eyebrow">' + esc(T(def.titulo)) + '</div><span class="hint">' + esc(T(def.sub)) + ' · ' + filas2.length + L(' filas', ' rows') + '</span></div>' +
-        '<div class="table-wrap sc-wrap sc-det"><table><thead><tr>' + th + '</tr></thead><tbody>' + cuerpo + tot + '</tbody></table></div></div>';
+    SC_BLOQUES.forEach(function (b) {
+      if (b.competencia) { html += htmlCompetidores(sc.competidores, res, b); return; }
+      var cuerpo = '', hay = false;
+      b.grupos.forEach(function (g) {
+        var s = sc.secs[g.sec];
+        var tarjetas = g.met.map(function (m) { return kpiDe(sc, g.sec, m); }).filter(Boolean);
+        if (!tarjetas.length) {
+          if (b.grupos.length === 1 || (s && s.error)) cuerpo += '<p class="hint">' + esc(s && s.error ? L('No se pudo consultar: ', 'Could not load: ') + s.error : L('Sin datos de esta fuente para este cliente en el periodo.', 'No data from this source for this client in the period.')) + '</p>';
+          return;
+        }
+        hay = true;
+        cuerpo += (g.titulo ? '<div class="sk-sub">' + esc(T(g.titulo)) + '</div>' : '') +
+          gridTarjetas(tarjetas, comparar, b.grupos.length > 1);
+      });
+      if (!hay && b.grupos.length > 1) cuerpo = '<p class="hint">' + esc(L('Sin pauta activa para este cliente en el periodo.', 'No active paid media for this client in the period.')) + '</p>';
+      if (b.listas) cuerpo += '<div class="sl-grid">' + b.listas.map(function (l) { return htmlLista(sc, l); }).join('') + '</div>';
+      html += '<section class="sd">' + htmlCabSeccion(b.eyebrow, b.titulo) + cuerpo + notasBloque(sc, b) + '</section>';
     });
 
     $('scorecard').innerHTML = html;
@@ -956,25 +1013,29 @@
   function textoMeses(c) { return c && c.meses && c.meses.length ? c.meses.join(', ') : ''; }
   function pctComp(f, k) { var v = f[k + 'Pct']; return typeof v === 'number' ? v / 100 : ''; }
   function nombreComp(f) { return f.propio ? f.competidor + L(' (tú)', ' (you)') : f.competidor; }
-  function htmlCompetidores(c, res) {
+  function deltaCorto(v, metrica) {
+    if (v === '' || v === null || v === undefined) return '';
+    var bueno = INVERSAS.indexOf(metrica) !== -1 ? v < 0 : v > 0, cls = Math.abs(v) < 0.0005 ? 'flat' : (bueno ? 'up' : 'down');
+    return ' <span class="' + cls + '">(' + (v > 0 ? '+' : v < 0 ? '−' : '') + NF.p.format(Math.abs(v)) + ')</span>';
+  }
+  function htmlCompetidores(c, res, b) {
     if (!c) return ''; // API anterior: la sección aún no existe
-    var cab = '<div class="card-head comp-head"><div><div class="eyebrow">' + esc(L('LinkedIn · Esfuerzos', 'LinkedIn efforts')) + '</div>' +
-      '<h3 class="comp-title">' + esc(L('Análisis de competencia', 'Competitor analysis')) + '</h3></div>';
+    b = b || SC_BLOQUES[SC_BLOQUES.length - 1];
+    var cab = htmlCabSeccion(b.eyebrow, b.titulo);
     if (!c.filas.length) {
-      return '<div class="card sc-card comp-card">' + cab + '</div><p class="hint">' +
-        esc(L('Aún no hay datos de competencia para este periodo. Se cargan solos el día 1 de cada mes desde LinkedIn › Análisis › Competencia.',
-          'No competitor data for this period yet. It loads automatically on the 1st of each month from LinkedIn › Analytics › Competitors.')) + '</p></div>';
+      return '<section class="sd">' + cab + '<p class="hint">' +
+        esc(L('Aún no hay datos de competencia para este periodo. Se cargan solos cada mes desde LinkedIn › Análisis › Competencia.',
+          'No competitor data for this period yet. It loads automatically each month from LinkedIn › Analytics › Competitors.')) + '</p></section>';
     }
-    var th = '<th>' + esc(L('Competidor', 'Competitor')) + '</th>' + COMP_COLS.map(function (k) {
-      return '<th class="num">' + esc(T(k[1])) + (k[2] ? ' <span class="comp-d">(Δ%)</span>' : '') + '</th>'; }).join('');
+    var th = '<th>' + esc(L('Competidor', 'Competitor')) + '</th>' + COMP_COLS.map(function (k) { return '<th>' + esc(T(k[1])) + '</th>'; }).join('');
     var cuerpo = c.filas.map(function (f) {
-      return '<tr' + (f.propio ? ' class="comp-propio"' : '') + '><td><b>' + esc(nombreComp(f)) + '</b></td>' + COMP_COLS.map(function (k) {
-        return '<td class="num">' + fmt(f[k[0]], 'n') + (k[2] ? '<div class="comp-delta">' + delta(pctComp(f, k[0]), k[0]) + '</div>' : '') + '</td>';
+      return '<tr' + (f.propio ? ' class="comp-propio"' : '') + '><td>' + esc(nombreComp(f)) + '</td>' + COMP_COLS.map(function (k) {
+        return '<td>' + fmt(f[k[0]], 'n') + (k[2] ? deltaCorto(pctComp(f, k[0]), k[0]) : '') + '</td>';
       }).join('') + '</tr>';
     }).join('');
-    return '<div class="card sc-card comp-card">' + cab + '<span class="hint">' +
-      esc(L('LinkedIn › Análisis › Competencia · ', 'LinkedIn › Analytics › Competitors · ') + textoMeses(c)) + '</span></div>' +
-      '<div class="table-wrap sc-wrap"><table class="comp-table"><thead><tr>' + th + '</tr></thead><tbody>' + cuerpo + '</tbody></table></div></div>';
+    return '<section class="sd">' + cab + '<div class="table-wrap"><table class="comp-table"><thead><tr>' + th + '</tr></thead><tbody>' + cuerpo + '</tbody></table></div>' +
+      '<p class="sd-fuente">' + esc(L('LinkedIn › Análisis › Competencia · últimos 30 días al cierre de ', 'LinkedIn › Analytics › Competitors · rolling 30 days at the close of ') + textoMeses(c) +
+      L('. El % compara con los 30 días anteriores, tal como lo reporta LinkedIn.', '. % changes are platform-reported period-over-period.')) + '</p></section>';
   }
 
   /** Filas de una tabla de detalle, ordenadas de mayor a menor y sin filas en cero. */
@@ -1065,7 +1126,8 @@
     $('btnPdf').disabled = true; cargando(true);
     var sinGuardar = Object.keys(editando).some(function (k) { return String(editando[k] || '').trim(); });
     cargarLibsPdf().then(function () {
-      if (ultimo.sc) construirPdfScorecard(); else construirPdf();
+      return ultimo.sc ? construirPdfScorecard() : construirPdf();
+    }).then(function () {
       toast(sinGuardar ? L('PDF descargado. Incluye el análisis que estás escribiendo, pero todavía no está guardado: dale a "Guardar".', 'PDF downloaded. It includes the analysis you are writing, but it is not saved yet: click "Save".') : L('PDF descargado.', 'PDF downloaded.'));
     }).catch(function (e) { toast(e.message); })
       .then(function () { $('btnPdf').disabled = false; cargando(false); });
@@ -1291,148 +1353,199 @@
     doc.save('27zero_' + slug(clientes) + '_' + res.periodo.inicio + '_' + res.periodo.fin + '.pdf');
   }
 
-  /** PDF del resumen mensual: destacados, análisis, una tabla por sección y el detalle. */
+  /** Carga una imagen (logo) como dataURL para el PDF; si no se puede, devuelve null. */
+  function imagenDataUrl(url) {
+    if (!url) return Promise.resolve(null);
+    return new Promise(function (ok) {
+      var im = new Image(); im.crossOrigin = 'anonymous';
+      im.onload = function () {
+        try {
+          var cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+          cv.getContext('2d').drawImage(im, 0, 0); ok({ data: cv.toDataURL('image/png'), w: im.naturalWidth, h: im.naturalHeight });
+        } catch (e) { ok(null); }
+      };
+      im.onerror = function () { ok(null); };
+      im.src = url;
+    });
+  }
+  /** Versión clara del logo para fondos oscuros: mismo archivo con sufijo -blanco (p. ej. marcas/doctums-blanco.png). */
+  function logoClaro(url) { return url ? url.replace(/(\.[a-z]+)(\?.*)?$/i, '-blanco$1$2') : ''; }
+
+  /** PDF del resumen mensual con formato de presentación 16:9: portada, una página por sección y cierre. */
   function construirPdfScorecard() {
+    return Promise.all([imagenDataUrl(marca.logo), imagenDataUrl(logoClaro(marca.logo))]).then(function (logos) {
+      pdfScorecard(logos[0], logos[1]);
+    });
+  }
+  function pdfScorecard(logo, logoBlanco) {
     var jsPDF = window.jspdf.jsPDF;
-    var cfg = ultimo.cfg, res = ultimo.res, sc = ultimo.sc;
-    var doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-    var W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40, ANCHO = W - 2 * M;
-    var C = coloresPdf();
-    var y, clientes = nombresClientes(cfg).join(', ');
+    var cfg = ultimo.cfg, res = ultimo.res, sc = ultimo.sc, comparar = !!res.comparacion;
+    var doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: [960, 540] });
+    var W = 960, H = 540, M = 60, ANCHO = W - 2 * M;
+    var P = rgb(marca.principal), A = rgb(marca.acento), S = rgb(marca.secundario);
+    var INK = [30, 30, 30], INK5 = [86, 86, 86], INK4 = [121, 121, 121], GRIS = [244, 244, 244], LINEA = [234, 234, 234];
+    var clientes = nombresClientes(cfg).join(', '), cliente = nombresClientes(cfg)[0] || '';
+    var serif = 'times';
     function color(fn, c) { doc[fn](c[0], c[1], c[2]); }
     function fuente(f, est, tam, col) { doc.setFont(f, est); doc.setFontSize(tam); color('setTextColor', col); }
-    function espacio(alto) { if (y + alto > H - 50) { doc.addPage(); y = M; } }
-    function eyebrow(texto, x, yy, col) { fuente('courier', 'bold', 8.5, col || C.v700); doc.text(txtPdf(texto).toUpperCase(), x, yy, { charSpace: 1.2 }); }
-
-    encabezadoPdf(doc, C, W, M, fuente, eyebrow);
-
-    y = 96; eyebrow(clientes, M, y); y += 24;
-    fuente('times', 'bold', 22, C.ink); doc.text(L('Resumen mensual.', 'Monthly scorecard.'), M, y); y += 22;
-    fuente('helvetica', 'normal', 10, C.ink5);
-    doc.text(txtPdf(textoPeriodo(cfg, res)), M, y);
-    y += 24;
-
-    // Destacados
-    var dest = SC_DESTACADOS.map(function (d) {
-      var s = sc.secs[d[0]]; return s && s.conDatos && s.filas.filter(function (x) { return x.metrica === d[1]; })[0];
-    }).filter(Boolean);
-    var porFila = 4, gap = 10, kw = (ANCHO - gap * (porFila - 1)) / porFila, kh = 60;
-    dest.forEach(function (f, k) {
-      var col = k % porFila;
-      if (col === 0) { if (k) y += kh + gap; espacio(kh + 4); }
-      var x = M + col * (kw + gap);
-      color('setDrawColor', C.ink2); doc.setLineWidth(0.8); doc.roundedRect(x, y, kw, kh, 8, 8, 'S');
-      color('setFillColor', C.o500); doc.rect(x, y, kw, 3, 'F');
-      fuente('courier', 'bold', 7, C.ink5); doc.text(doc.splitTextToSize(txtPdf(nombreFila(f)).toUpperCase(), kw - 20)[0], x + 10, y + 16);
-      fuente('times', 'bold', 16, C.ink); doc.text(txtPdf(fmtTxt(f.valor, f.tipo)), x + 10, y + 36);
-      if (res.comparacion) {
-        fuente('helvetica', 'bold', 7.5, colorDelta(f.delta, f.metrica)); doc.text(txtPdf(deltaTxt(f.delta)), x + 10, y + 50);
-        var wd = doc.getTextWidth(txtPdf(deltaTxt(f.delta)));
-        fuente('helvetica', 'normal', 7.5, C.ink4); doc.text(txtPdf(' vs ' + fmtTxt(f.prev, f.tipo)), x + 10 + wd, y + 50);
+    function barraLateral() { // barra degradada en el borde izquierdo (acento → secundario)
+      var pasos = 40;
+      for (var i = 0; i < pasos; i++) {
+        var t = i / (pasos - 1), c = [0, 1, 2].map(function (k) { return Math.round(A[k] + (S[k] - A[k]) * t); });
+        color('setFillColor', c); doc.rect(0, H * i / pasos, 6, H / pasos + 0.5, 'F');
       }
-    });
-    if (dest.length) y += kh + 22;
-
-    // Análisis escrito (guardado o el que se está escribiendo)
-    var n = (res.narrativas || {}).resumen, texto = n && n.texto, autor = n ? L('Por ', 'By ') + n.autor + ' · ' + n.actualizado : '';
-    if (String(editando.resumen || '').trim()) { texto = editando.resumen.trim(); autor = L('Borrador sin guardar', 'Unsaved draft'); }
-    if (texto) {
-      espacio(40); eyebrow(T(SECCIONES.resumen.titulo), M, y); y += 16;
-      fuente('helvetica', 'normal', 10, C.ink7);
-      doc.splitTextToSize(txtPdf(texto), ANCHO - 18).forEach(function (l) {
-        if (y + 14 > H - 50) { doc.addPage(); y = M; fuente('helvetica', 'normal', 10, C.ink7); }
-        color('setFillColor', C.o500); doc.rect(M, y - 9, 2.5, 13, 'F'); doc.text(l, M + 12, y); y += 14;
-      });
-      fuente('helvetica', 'italic', 8, C.ink4); doc.text(txtPdf(autor), M + 12, y + 2); y += 24;
     }
-
-    function tabla(titulo, sub, head, body, opciones) {
-      espacio(Math.min(40 + body.length * 20, 320)); // evita partir una sección corta entre dos hojas
-      eyebrow(titulo, M, y);
-      if (sub) { fuente('helvetica', 'normal', 7.5, C.ink4); doc.text(txtPdf(sub), W - M, y, { align: 'right' }); }
-      y += 8;
-      doc.autoTable(Object.assign({
-        startY: y, margin: { left: M, right: M, bottom: 50 }, head: [head], body: body,
-        styles: { font: 'helvetica', fontSize: 8, cellPadding: 4, textColor: C.ink, lineColor: C.ink2, lineWidth: 0.4, overflow: 'linebreak' },
-        headStyles: { fillColor: C.v700, textColor: C.headTxt, fontStyle: 'bold' }, rowPageBreak: 'avoid'
-      }, opciones || {}));
-      y = doc.lastAutoTable.finalY + 22;
+    function ponerLogo(img, x, y, alto, alinearDerecha) {
+      if (!img) return false;
+      var ancho = alto * img.w / img.h;
+      doc.addImage(img.data, 'PNG', alinearDerecha ? x - ancho : x, y, ancho, alto);
+      return true;
     }
-
-    SC_SECCIONES.forEach(function (def) {
-      var s = sc.secs[def.id], body = [], meta = [];
-      if (s.conDatos) s.filas.forEach(function (f) {
-        body.push([txtPdf(nombreFila(f)), txtPdf(fmtTxt(f.valor, f.tipo)), txtPdf(deltaTxt(f.delta)), txtPdf(T(f.nota))]); meta.push(f);
-      });
-      else if (def.met && !s.sinVersion) { body.push([txtPdf(s.error ? L('No se pudo consultar', 'Could not load') : L('Sin datos de esta fuente en el periodo', 'No data from this source in the period')), '-', '-', '']); meta.push(null); }
-      (s.faltan || []).forEach(function (p) { body.push([txtPdf(nombreMetrica(p.metrica, p.metrica)), '-', '-', txtPdf(T(SC_SIN_VERSION))]); meta.push(null); });
-      if (!body.length) return;
-      tabla(T(def.titulo), '', ['KPI', L('Valor', 'Value'), L('Var. vs anterior', 'Change vs previous'), L('Nota', 'Note')], body, {
-        columnStyles: { 0: { cellWidth: 170 }, 1: { halign: 'right', cellWidth: 80, fontStyle: 'bold' }, 2: { halign: 'right', cellWidth: 80 }, 3: { textColor: C.ink5, fontSize: 7.5 } },
-        didParseCell: function (data) {
-          if (data.section !== 'body') return;
-          var f = meta[data.row.index];
-          if (!f) { data.cell.styles.textColor = C.ink4; data.cell.styles.fontStyle = 'normal'; return; }
-          if (data.column.index === 2) data.cell.styles.textColor = colorDelta(f.delta, f.metrica);
+    var pagina = 0;
+    function nuevaPagina(eyebrow, titulo) {
+      if (pagina++) doc.addPage();
+      barraLateral();
+      fuente('helvetica', 'bold', 9, S); doc.text(txtPdf(T(eyebrow)).toUpperCase(), M, 54, { charSpace: 1.2 });
+      fuente(serif, 'normal', 26, INK); doc.text(txtPdf(T(titulo)), M, 88);
+      if (!ponerLogo(logo, W - M, 36, 30, true)) { fuente(serif, 'bold', 16, INK); doc.text(txtPdf(cliente), W - M, 56, { align: 'right' }); }
+      fuente('helvetica', 'normal', 8, INK4);
+      doc.text(txtPdf(cliente + ' · ' + T(['Uso interno', 'Internal']) + ' · ' + res.periodo.inicio + L(' al ', ' to ') + res.periodo.fin), M, H - 24);
+      doc.text(String(pagina).padStart(2, '0'), W - M, H - 24, { align: 'right' });
+      return 118;
+    }
+    /** Tarjetas KPI: fondo gris claro, barra superior alternando acento / secundario. */
+    function tarjetas(lista, y, enUnaFila) {
+      if (!lista.length) return y;
+      var porFila = lista.length <= (enUnaFila ? 7 : 6) ? lista.length : 4, gap = 12, kw = (ANCHO - gap * (porFila - 1)) / porFila, kh = comparar ? 80 : 68;
+      lista.forEach(function (f, k) {
+        var col = k % porFila, fila = Math.floor(k / porFila), x = M + col * (kw + gap), yy = y + fila * (kh + gap);
+        color('setFillColor', GRIS); doc.rect(x, yy, kw, kh, 'F');
+        color('setFillColor', k % 2 ? S : A); doc.rect(x, yy, kw, 4, 'F');
+        fuente('helvetica', 'bold', porFila > 5 ? 17 : 22, INK); doc.text(txtPdf(fmtTxt(f.valor, f.tipo)), x + 10, yy + 32);
+        fuente('helvetica', 'normal', porFila > 5 ? 8 : 9, INK5); doc.text(doc.splitTextToSize(txtPdf(nombreFila(f)), kw - 20).slice(0, 2), x + 10, yy + 46);
+        if (comparar && f.delta !== '') {
+          fuente('helvetica', 'bold', 7.5, colorDelta(f.delta, f.metrica)); var dt = txtPdf(deltaTxt(f.delta)); doc.text(dt, x + 10, yy + kh - 9);
+          fuente('helvetica', 'normal', 7.5, INK4); doc.text(txtPdf(' vs ' + fmtTxt(f.prev, f.tipo)), x + 10 + doc.getTextWidth(dt), yy + kh - 9);
         }
       });
-    });
-
-    var comp = sc.competidores;
-    if (comp && comp.filas.length) {
-      var cuerpoC = comp.filas.map(function (f) {
-        return [txtPdf(nombreComp(f))].concat(COMP_COLS.map(function (k) {
-          return txtPdf(fmtTxt(f[k[0]], 'n')) + (k[2] ? '\n' + txtPdf(deltaTxt(pctComp(f, k[0]))) : '');
-        }));
+      return y + Math.ceil(lista.length / porFila) * (kh + gap) + 6;
+    }
+    function textoGris(t, y, tam) {
+      if (!t) return y;
+      fuente('helvetica', 'normal', tam || 7.5, INK4);
+      var lineas = doc.splitTextToSize(txtPdf(t), ANCHO); doc.text(lineas, M, y); return y + lineas.length * (tam || 7.5) * 1.3;
+    }
+    /** Lista compacta (filas grises alternas, sin encabezado pesado). */
+    function lista(l, x, y, ancho) {
+      var d = datosLista(sc, l);
+      fuente('helvetica', 'bold', 8.5, INK5); doc.text(txtPdf(T(l.titulo)), x, y);
+      if (!d || d.vacia) { fuente('helvetica', 'normal', 8, INK4); doc.text(txtPdf(L('Sin datos en el periodo.', 'No data in the period.')), x, y + 16); return y + 24; }
+      var filas = d.filas.slice(0, Math.min(l.max, 6)), rh = 19, yy = y + 8, ncol = d.mets.length, wnum = ncol > 1 ? 90 : 90;
+      if (ncol > 1) {
+        fuente('helvetica', 'normal', 7, INK4);
+        var alto = 0;
+        d.mets.forEach(function (c, k) {
+          var ls = doc.splitTextToSize(txtPdf(c.nombre), wnum - 10).slice(0, 2); alto = Math.max(alto, ls.length);
+          doc.text(ls, x + ancho - 8 - (ncol - 1 - k) * wnum, yy + 8, { align: 'right' });
+        });
+        yy += 4 + alto * 8;
+      }
+      filas.forEach(function (f, k) {
+        if (k % 2 === 0) { color('setFillColor', GRIS); doc.rect(x, yy, ancho, rh, 'F'); }
+        var etiqueta = d.dims.map(function (c) { return txtPdf(valorTxt(f[c.i])); }).join(' · ');
+        fuente('helvetica', 'normal', 8.5, INK);
+        doc.text(doc.splitTextToSize(etiqueta, ancho - 16 - ncol * wnum)[0], x + 8, yy + 13);
+        d.mets.forEach(function (c, j) { doc.text(txtPdf(fmtTxt(f[c.i], c.tipo)), x + ancho - 8 - (ncol - 1 - j) * wnum, yy + 13, { align: 'right' }); });
+        yy += rh;
       });
-      var acento = rgb(marca.acento), acentoTxt = claro(marca.acento) ? [30, 30, 30] : [255, 255, 255];
-      tabla(L('LinkedIn · Análisis de competencia', 'LinkedIn efforts · Competitor analysis'), textoMeses(comp),
-        [txtPdf(L('Competidor', 'Competitor'))].concat(COMP_COLS.map(function (k) { return txtPdf(T(k[1]) + (k[2] ? ' (Δ%)' : '')); })), cuerpoC,
-        { columnStyles: { 0: { cellWidth: 150 }, 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
-          didParseCell: function (data) {
-            if (data.section !== 'body') return;
-            var f = comp.filas[data.row.index];
-            if (f && f.propio) { data.cell.styles.fillColor = acento; data.cell.styles.textColor = acentoTxt; data.cell.styles.fontStyle = 'bold'; }
-          },
-          didDrawCell: function (data) {
-            // pinta el Δ% (segunda línea) en verde o rojo, salvo en la fila propia resaltada
-            if (data.section !== 'body' || data.column.index < 2) return;
-            var f = comp.filas[data.row.index], k = COMP_COLS[data.column.index - 1];
-            if (!f || f.propio || !k || !k[2]) return;
-            var v = pctComp(f, k[0]), t = deltaTxt(v);
-            var lineas = data.cell.text || [];
-            if (lineas.length < 2) return;
-            var fs = data.cell.styles.fontSize, lh = fs * 1.15;
-            var yy = data.cell.y + data.cell.padding('top') + lh * 2 - (lh - fs) - 1;
-            var fc = data.cell.styles.fillColor; if (Array.isArray(fc)) doc.setFillColor(fc[0], fc[1], fc[2]); else if (typeof fc === 'number') doc.setFillColor(fc); else doc.setFillColor(255, 255, 255);
-            var ancho = doc.getTextWidth(t) + 2;
-            doc.rect(data.cell.x + data.cell.width - data.cell.padding('right') - ancho, yy - fs + 1, ancho, fs + 1, 'F');
-            var c3 = colorDelta(v, k[0]); doc.setTextColor(c3[0], c3[1], c3[2]);
-            doc.text(t, data.cell.x + data.cell.width - data.cell.padding('right'), yy, { align: 'right' });
-          } });
+      return yy + 6;
     }
 
-    var LIMITE = 30;
-    SC_DETALLE.forEach(function (def) {
-      var r = sc.det[def.id].r, filas = scFilasDetalle(r);
-      if (!filas.length) return;
-      var res2 = r.res, cols = columnas(res2, r.cfg);
-      var body = filas.slice(0, LIMITE).map(function (f, k) {
-        return [String(k + 1)].concat(cols.map(function (c) { return c.tipo === 't' ? txtPdf(valorTxt(f[c.i])) : txtPdf(fmtTxt(f[c.i], c.tipo)); }));
+    // Portada
+    color('setFillColor', P); doc.rect(0, 0, W, H, 'F'); barraLateral();
+    var oscuro = textoSobre(P)[0] > 200;
+    if (!ponerLogo(oscuro ? logoBlanco : logo, M, 64, 46)) { fuente(serif, 'bold', 30, textoSobre(P)); doc.text(txtPdf(cliente), M, 100); }
+    fuente(serif, 'normal', 40, textoSobre(P)); doc.text(txtPdf(L('Scorecard de marketing', 'Marketing KPI Scorecard')), M, 270);
+    fuente('helvetica', 'normal', 12, oscuro ? [200, 200, 200] : INK5); doc.text(txtPdf(textoPeriodo(cfg, res)), M, 300);
+    if (usuario) { fuente('helvetica', 'normal', 11, S); doc.text(txtPdf(L('Preparado por ', 'Prepared by ') + (usuario.nombre || usuario.email)), M, 324); }
+    fuente('helvetica', 'normal', 8, oscuro ? [160, 160, 160] : INK4);
+    doc.text(txtPdf(L('Uso interno · generado con 27zero Reportes el ', 'Internal · generated with 27zero Reportes on ') +
+      new Intl.DateTimeFormat(LOCALE(), { timeZone: TZ, dateStyle: 'long' }).format(new Date())), M, H - 40);
+    pagina = 1;
+
+    // Executive highlights + análisis escrito
+    var y = nuevaPagina(['Resumen', 'Summary'], ['Resumen ejecutivo', 'Executive Highlights']);
+    y = tarjetas(SC_DESTACADOS.map(function (d) { return kpiDe(sc, d[0], d[1]); }).filter(Boolean), y);
+    var n = (res.narrativas || {}).resumen, texto = n && n.texto;
+    if (String(editando.resumen || '').trim()) texto = editando.resumen.trim();
+    if (texto) {
+      fuente('helvetica', 'normal', 10, INK);
+      var lineas = doc.splitTextToSize(txtPdf(texto), ANCHO), max = Math.floor((H - 50 - y - 8) / 13);
+      doc.text(lineas.slice(0, max), M, y + 10);
+      if (lineas.length > max) { fuente('helvetica', 'italic', 8, INK4); doc.text(txtPdf(L('(análisis completo en el portal)', '(full analysis in the portal)')), M, H - 44); }
+    }
+
+    SC_BLOQUES.forEach(function (b) {
+      if (b.competencia) { paginaCompetencia(b); return; }
+      var yy = nuevaPagina(b.eyebrow, b.titulo), hay = false;
+      b.grupos.forEach(function (g) {
+        var lst = g.met.map(function (m) { return kpiDe(sc, g.sec, m); }).filter(Boolean);
+        if (!lst.length) return;
+        hay = true;
+        if (g.titulo) { fuente('helvetica', 'bold', 9, INK5); doc.text(txtPdf(T(g.titulo)), M, yy); yy += 8; }
+        yy = tarjetas(lst, yy, b.grupos.length > 1);
       });
-      if (res2.total && res2.total.length) body.push([''].concat(cols.map(function (c, k) { return k === 0 ? 'Total' : c.tipo === 't' ? '' : txtPdf(fmtTxt(res2.total[c.i], c.tipo)); })));
-      var estilos = { 0: { cellWidth: 24, halign: 'right', textColor: C.ink4 } };
-      cols.forEach(function (c, k) { if (c.tipo !== 't') estilos[k + 1] = { halign: 'right', cellWidth: 70 }; });
-      tabla(T(def.titulo), (filas.length > LIMITE ? 'Top ' + LIMITE + L(' de ', ' of ') + filas.length + L(' · el CSV trae todas', ' · the CSV has all of them') : filas.length + L(' filas', ' rows')),
-        ['#'].concat(cols.map(function (c) { return txtPdf(c.nombre); })), body, {
-          columnStyles: estilos,
-          didParseCell: function (data) { if (data.section === 'body' && res2.total && data.row.index === body.length - 1) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = C.v50; } }
-        });
+      if (!hay) { fuente('helvetica', 'normal', 10, INK4); doc.text(txtPdf(L('Sin datos de esta fuente para este cliente en el periodo.', 'No data from this source for this client in the period.')), M, yy + 10); yy += 30; }
+      if (b.listas) {
+        yy += 8;
+        var gap = 24, nl = b.listas.length, ancho = nl > 1 ? (ANCHO - gap) / 2 : ANCHO, fin = yy;
+        b.listas.forEach(function (l, k) { fin = Math.max(fin, lista(l, M + k * (ancho + gap), yy, ancho)); });
+        yy = fin;
+      }
+      textoGris(T(b.fuente), Math.max(yy + 6, H - 60));
     });
 
-    piePdf(doc, C, W, H, M, fuente, L('27zero · Resumen mensual', '27zero · Monthly scorecard'), clientes, res);
+    function paginaCompetencia(b) {
+      var c = sc.competidores; if (!c) return;
+      var yy = nuevaPagina(b.eyebrow, b.titulo);
+      if (!c.filas.length) { fuente('helvetica', 'normal', 10, INK4); doc.text(txtPdf(L('Aún no hay datos de competencia para este periodo.', 'No competitor data for this period yet.')), M, yy + 10); return; }
+      var tinte = mezcla(A, 0.8);
+      doc.autoTable({
+        startY: yy, margin: { left: M, right: M, bottom: 50 },
+        head: [[txtPdf(L('Competidor', 'Competitor'))].concat(COMP_COLS.map(function (k) { return txtPdf(T(k[1])); }))],
+        body: c.filas.map(function (f) { return [txtPdf(nombreComp(f))].concat(COMP_COLS.map(function (k) { return txtPdf(fmtTxt(f[k[0]], 'n')); })); }),
+        styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 4, bottom: 4, left: 6, right: 6 }, textColor: INK, lineColor: LINEA, lineWidth: { bottom: 0.5 } },
+        headStyles: { fillColor: P, textColor: textoSobre(P), fontStyle: 'bold' }, columnStyles: { 0: { cellWidth: 230 } },
+        didParseCell: function (data) {
+          if (data.section !== 'body') return;
+          if (c.filas[data.row.index].propio) { data.cell.styles.fillColor = tinte; data.cell.styles.fontStyle = 'bold'; }
+        },
+        didDrawCell: function (data) {
+          if (data.section !== 'body' || data.column.index < 1) return;
+          var f = c.filas[data.row.index], k = COMP_COLS[data.column.index - 1];
+          if (!k[2]) return;
+          var v = pctComp(f, k[0]); if (v === '') return;
+          var base = data.cell.text.join(''), t = ' (' + txtPdf(deltaTxt(v)) + ')';
+          doc.setFont('helvetica', f.propio ? 'bold' : 'normal'); doc.setFontSize(8.5);
+          var x = data.cell.x + data.cell.padding('left') + doc.getTextWidth(base);
+          var c3 = colorDelta(v, k[0]); doc.setTextColor(c3[0], c3[1], c3[2]);
+          doc.text(t, x, data.cell.y + data.cell.height / 2, { baseline: 'middle' });
+        }
+      });
+      textoGris(L('LinkedIn › Análisis › Competencia · últimos 30 días al cierre de ', 'LinkedIn › Analytics › Competitors · rolling 30 days at the close of ') + textoMeses(c) +
+        L('. El % compara con los 30 días anteriores, tal como lo reporta LinkedIn.', '. % changes are platform-reported period-over-period.'), Math.max(doc.lastAutoTable.finalY + 14, H - 60));
+    }
+
+    // Cierre
+    doc.addPage(); pagina++;
+    color('setFillColor', P); doc.rect(0, 0, W, H, 'F'); barraLateral();
+    var lc = oscuro ? logoBlanco : logo;
+    if (lc) ponerLogo(lc, W / 2 - 46 * lc.w / lc.h / 2, 150, 46);
+    fuente(serif, 'normal', 34, textoSobre(P)); doc.text(txtPdf(L('Gracias', 'Thank you')), W / 2, 280, { align: 'center' });
+    if (usuario) { fuente('helvetica', 'normal', 13, S); doc.text(txtPdf(usuario.nombre || usuario.email), W / 2, 310, { align: 'center' }); }
+
     var slug = function (s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase(); };
-    doc.save('27zero_' + L('resumen-mensual_', 'monthly-scorecard_') + slug(clientes) + '_' + res.periodo.inicio + '_' + res.periodo.fin + '.pdf');
+    doc.save(slug(clientes) + '_' + L('scorecard-marketing_', 'marketing-scorecard_') + res.periodo.inicio + '_' + res.periodo.fin + '.pdf');
   }
 
 

@@ -262,3 +262,52 @@ tr.sc-pend td{color:var(--ink400);font-style:italic}
 .comp-delta{font-size:12px;margin-top:2px}
 .comp-table tr.comp-propio td{background:var(--b2);color:var(--b2-txt)}
 .comp-table tr.comp-propio .comp-delta span{color:var(--b2-txt)}
+
+/* ---------- v8: resumen mensual con formato de presentación (secciones con tarjetas) ---------- */
+.kpis.kpis-sc{display:block;margin-bottom:0}
+.sd{background:#fff;border:1px solid var(--ink200);border-radius:20px;padding:26px 28px 18px;margin-bottom:18px;position:relative}
+.sd-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:18px}
+.sd-eyebrow{font-family:'Space Mono',monospace;font-weight:700;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--b3)}
+.sd-title{font-family:var(--bfont);font-weight:600;font-size:28px;letter-spacing:-.01em;margin:4px 0 0;color:#15101F;line-height:1.15}
+.sk-grid{display:grid;grid-template-columns:repeat(var(--cols,4),minmax(0,1fr));gap:12px;margin-bottom:12px}
+.sk{background:color-mix(in srgb,var(--b1) 4%,#F6F6F8);border-top:4px solid var(--b2);border-radius:10px;padding:16px 16px 14px;min-height:96px}
+.sk:nth-child(even){border-top-color:var(--b3)}
+.sk-val{font-family:Inter,Arial,sans-serif;font-weight:700;font-size:28px;letter-spacing:-.02em;line-height:1.1;color:#15101F}
+.sk-lbl{font-size:12.5px;color:var(--ink500);margin-top:6px;line-height:1.35}
+.sk-delta{font-size:12px;font-weight:600;margin-top:8px}
+.sk-delta .sk-prev{color:var(--ink400);font-weight:400}
+.sk-sub{font-weight:700;font-size:13px;color:var(--ink500);margin:4px 0 8px}
+.sl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px 28px;margin-top:10px}
+.sl-ancho{grid-column:1/-1}
+.sl-title{font-weight:700;font-size:12.5px;color:var(--ink500);margin-bottom:6px}
+.sl-row{display:flex;gap:12px;align-items:baseline;padding:8px 10px;font-size:13.5px}
+.sl-z{background:color-mix(in srgb,var(--b1) 4%,#F6F6F8)}
+.sl-lbl{flex:1;min-width:0;overflow-wrap:anywhere}
+.sl-num{width:120px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
+.sl-cols{font-size:11.5px;color:var(--ink400);background:none!important;padding-top:0;padding-bottom:2px}
+.sl-mas summary{cursor:pointer;font-size:12.5px;color:var(--b3);padding:6px 10px}
+.sd-fuente{font-size:11.5px;color:var(--ink400);margin:12px 0 0;line-height:1.5}
+.sd .comp-table{border-collapse:collapse;width:100%}
+.sd .comp-table th{text-align:left;font-size:12px;padding:9px 10px}
+.sd .comp-table td{padding:8px 10px;font-size:13px;border-bottom:1px solid var(--ink100);font-variant-numeric:tabular-nums}
+.sd .comp-table td span{font-size:12px}
+.sd .comp-table tr.comp-propio td{background:color-mix(in srgb,var(--b2) 22%,#fff);color:inherit;font-weight:700}
+@media (max-width:900px){ .sk-grid{grid-template-columns:repeat(2,minmax(0,1fr))} .sd-title{font-size:22px} }
+
+/* Perfil Doctums: guía de marca (Georgia en títulos, Montserrat en cifras y etiquetas, esquinas casi rectas, barra amarillo→cian) */
+.results.perfil-doctums{position:relative}
+.results.perfil-doctums::before{content:"";position:absolute;left:-14px;top:0;bottom:0;width:5px;border-radius:3px;background:linear-gradient(180deg,#F5C33F,#05B6CB)}
+.perfil-doctums .sd{border-radius:4px;border-color:#EAEAEA;background:#FCFDFE}
+.perfil-doctums .sd-eyebrow{font-family:Montserrat,Inter,Arial,sans-serif;letter-spacing:.12em;color:#05B6CB}
+.perfil-doctums .sd-title{font-family:Georgia,serif;font-weight:400;color:#1E1E1E}
+.perfil-doctums .sk{background:#F4F4F4;border-radius:2px;border-top-color:#F5C33F}
+.perfil-doctums .sk:nth-child(even){border-top-color:#05B6CB}
+.perfil-doctums .sk-val{font-family:Montserrat,Inter,Arial,sans-serif;color:#1E1E1E}
+.perfil-doctums .sk-lbl,.perfil-doctums .sl-row,.perfil-doctums .sl-title,.perfil-doctums .sd-fuente,.perfil-doctums .sk-delta{font-family:Montserrat,Inter,Arial,sans-serif}
+.perfil-doctums .sl-z{background:#F4F4F4}
+.perfil-doctums .sl-mas summary{color:#05B6CB}
+.perfil-doctums .comp-table th{background:#1E1E1E;color:#fff;font-family:Montserrat,Inter,Arial,sans-serif}
+.perfil-doctums .comp-table td{font-family:Montserrat,Inter,Arial,sans-serif}
+.perfil-doctums .comp-table tr.comp-propio td{background:#FDF3D6}
+.perfil-doctums .nar-card{border-radius:4px;border-left-color:#F5C33F}
+.perfil-doctums .res-head h2{font-family:Georgia,serif;font-weight:400}
