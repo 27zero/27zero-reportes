@@ -7,7 +7,7 @@
     { id: '27zero', nombre: '27zero', escala: 1,
       marca: { principal: '#3E128C', acento: '#E8772A', secundario: '#6A2BD9', fuente: 'Lora', logo: '' } },
     { id: 'doctums_demo', nombre: 'Doctums (demo)', escala: 2.4,
-      marca: { principal: '#1E1E1E', acento: '#F5C33F', secundario: '#05B6CB', fuente: 'Georgia', logo: '' } }
+      marca: { principal: '#1E1E1E', acento: '#F5C33F', secundario: '#05B6CB', fuente: 'Georgia', logo: 'marcas/doctums.png' } }
   ];
 
   function generarFilas() {
