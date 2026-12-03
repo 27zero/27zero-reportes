@@ -1407,7 +1407,7 @@
       barraLateral();
       fuente('helvetica', 'bold', 9, S); doc.text(txtPdf(T(eyebrow)).toUpperCase(), M, 54, { charSpace: 1.2 });
       fuente(serif, 'normal', 26, INK); doc.text(txtPdf(T(titulo)), M, 88);
-      if (!ponerLogo(logo, W - M, 36, 30, true)) { fuente(serif, 'bold', 16, INK); doc.text(txtPdf(cliente), W - M, 56, { align: 'right' }); }
+      if (!ponerLogo(logo, W - M, 30, 40, true)) { fuente(serif, 'bold', 16, INK); doc.text(txtPdf(cliente), W - M, 56, { align: 'right' }); }
       fuente('helvetica', 'normal', 8, INK4);
       doc.text(txtPdf(cliente + ' · ' + T(['Uso interno', 'Internal']) + ' · ' + res.periodo.inicio + L(' al ', ' to ') + res.periodo.fin), M, H - 24);
       doc.text(String(pagina).padStart(2, '0'), W - M, H - 24, { align: 'right' });
