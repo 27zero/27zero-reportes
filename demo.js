@@ -105,6 +105,10 @@ function onOpen() {
     .addItem('Reconstruir datos_unificados', 'construirUnificado')
     .addSeparator()
     .addSubMenu(ui.createMenu('Carga histórica')
+      .addItem('Historia de 2 años (todo)', 'cargarHistoria2Anios')
+      .addItem('Ver avance', 'verAvanceHistoria')
+      .addItem('Cancelar', 'cancelarHistoria')
+      .addSeparator()
       .addItem('GA4', 'historicoGA4')
       .addItem('LinkedIn Ads', 'historicoLinkedInAds')
       .addItem('LinkedIn página', 'historicoLinkedInOrganico')
@@ -597,7 +601,8 @@ function nombreMetrica_(id, plataformas) {
 
 var PERIODOS_ = {
   ayer: 'Ayer', ultimos_7: 'Últimos 7 días', ultimos_30: 'Últimos 30 días', ultimos_90: 'Últimos 90 días',
-  este_mes: 'Este mes', mes_pasado: 'Mes pasado', este_anio: 'Este año', personalizado: 'Personalizado'
+  este_mes: 'Este mes', mes_pasado: 'Mes pasado', este_anio: 'Este año', anio_pasado: 'Año pasado',
+  ultimos_12m: 'Últimos 12 meses', ultimos_24m: 'Últimos 24 meses', personalizado: 'Personalizado'
 };
 
 function div_(a, b) { return b ? a / b : ''; }
@@ -713,6 +718,9 @@ function resolverPeriodo_(cfg) {
     case 'este_mes': ini = Date.UTC(y, m, 1); break;
     case 'mes_pasado': ini = Date.UTC(y, m - 1, 1); fin = Date.UTC(y, m, 1) - DIA_MS_; break;
     case 'este_anio': ini = Date.UTC(y, 0, 1); break;
+    case 'anio_pasado': ini = Date.UTC(y - 1, 0, 1); fin = Date.UTC(y, 0, 1) - DIA_MS_; break;
+    case 'ultimos_12m': ini = Date.UTC(y - 1, m, d); break;
+    case 'ultimos_24m': ini = Date.UTC(y - 2, m, d); break;
     case 'personalizado':
       var a = cfg.desde.split('-').map(Number), b = cfg.hasta.split('-').map(Number);
       ini = Date.UTC(a[0], a[1] - 1, a[2]); fin = Date.UTC(b[0], b[1] - 1, b[2]); break;
@@ -727,8 +735,9 @@ function periodoComparacion_(p, modo) {
     var largo = p.finMs - p.iniMs + DIA_MS_;
     return { inicio: isoUTC_(p.iniMs - largo), fin: isoUTC_(p.finMs - largo) };
   }
-  if (modo === 'anio') {
-    var menosAnio = function (ms) { var x = new Date(ms); return Date.UTC(x.getUTCFullYear() - 1, x.getUTCMonth(), x.getUTCDate()); };
+  if (modo === 'anio' || modo === 'anio2') {
+    var n = modo === 'anio2' ? 2 : 1;
+    var menosAnio = function (ms) { var x = new Date(ms); return Date.UTC(x.getUTCFullYear() - n, x.getUTCMonth(), x.getUTCDate()); };
     return { inicio: isoUTC_(menosAnio(p.iniMs)), fin: isoUTC_(menosAnio(p.finMs)) };
   }
   return null;
@@ -822,6 +831,13 @@ function calcularConsulta_(cfg) {
     return true;
   });
   var actual = todas.filter(function (r) { return r.fecha >= periodo.inicio && r.fecha <= periodo.fin; });
+  // Periodos largos: avisa si se piden fechas anteriores a la historia cargada.
+  var primeraFecha = todas.reduce(function (min, r) { return !min || r.fecha < min ? r.fecha : min; }, '');
+  if (primeraFecha && comp && comp.inicio < primeraFecha) {
+    avisos.push('Solo hay datos desde ' + primeraFecha + ': el periodo de comparación (' + comp.inicio + ' a ' + comp.fin + ') está incompleto y la variación puede no ser real.');
+  } else if (primeraFecha && periodo.inicio < primeraFecha) {
+    avisos.push('Solo hay datos desde ' + primeraFecha + ': el periodo pedido empieza antes, así que los totales cubren menos días.');
+  }
   var previo = comp ? todas.filter(function (r) { return r.fecha >= comp.inicio && r.fecha <= comp.fin; }) : [];
 
   // Si hay métricas de dinero y más de una moneda, se separa por moneda para no sumar peras con manzanas.
@@ -1197,7 +1213,7 @@ function limpiarCfgWeb_(usuario, cfg) {
     plataformas: (cfg.plataformas || []).map(String),
     periodo: PERIODOS_[cfg.periodo] ? cfg.periodo : 'ultimos_30',
     desde: String(cfg.desde || ''), hasta: String(cfg.hasta || ''),
-    comparar: ['anterior', 'anio'].indexOf(cfg.comparar) !== -1 ? cfg.comparar : 'ninguno',
+    comparar: ['anterior', 'anio', 'anio2'].indexOf(cfg.comparar) !== -1 ? cfg.comparar : 'ninguno',
     dimensiones: (cfg.dimensiones || []).filter(function (d) { return DIMENSIONES_[d]; }).slice(0, 4),
     metricas: (cfg.metricas || []).filter(function (m) { return METRICAS_BASE_[m] || METRICAS_CALC_[m]; }).slice(0, 15),
     filtroCampana: String(cfg.filtroCampana || '').slice(0, 100)

@@ -34,7 +34,8 @@
   };
   var PERIODOS = {
     ayer: 'Yesterday', ultimos_7: 'Last 7 days', ultimos_30: 'Last 30 days', ultimos_90: 'Last 90 days',
-    este_mes: 'This month', mes_pasado: 'Last month', este_anio: 'This year', personalizado: 'Custom'
+    este_mes: 'This month', mes_pasado: 'Last month', este_anio: 'This year', anio_pasado: 'Last year',
+    ultimos_12m: 'Last 12 months', ultimos_24m: 'Last 24 months', personalizado: 'Custom'
   };
   var PLATAFORMAS = { 'Google Analytics · Páginas': 'Google Analytics · Pages' };
   var GRUPOS = { 'Sitio web (GA4)': 'Website (GA4)', 'Pauta y LinkedIn': 'Ads and LinkedIn', 'CRM (HubSpot)': 'CRM (HubSpot)', 'Otras': 'Other' };
@@ -51,6 +52,8 @@
     [/^Elegiste Google Analytics y Google Analytics · Páginas juntas.*$/, 'You picked Google Analytics and Google Analytics · Pages together: views and time are counted in both. Use only one.'],
     [/^Usuarios: el total es el valor exacto de GA4 para el periodo\..*$/, 'Users: the total is the exact GA4 value for the period. Rows add up days or channels, so they can add up to more than the total.'],
     [/^No hay datos para esos filtros en el periodo (\S+) a (\S+)\.$/, 'There is no data for these filters between $1 and $2.'],
+    [/^Solo hay datos desde (\S+): el periodo de comparación \((\S+) a (\S+)\) está incompleto y la variación puede no ser real\.$/, 'Data is only available from $1: the comparison period ($2 to $3) is incomplete, so the change may not be real.'],
+    [/^Solo hay datos desde (\S+): el periodo pedido empieza antes, así que los totales cubren menos días\.$/, 'Data is only available from $1: the requested period starts earlier, so totals cover fewer days.'],
     // Mensajes de error del servidor
     [/^Tu usuario solo tiene acceso al resumen mensual\.$/, 'Your user only has access to the monthly scorecard.'],
     [/^No tienes acceso a esos clientes\.$/, 'You do not have access to those clients.'],
