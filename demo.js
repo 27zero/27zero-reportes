@@ -72,7 +72,7 @@ var ENCABEZADOS = {
     'mqls', 'negocios_cierre', 'valor_negocios_cierre', 'negocios_perdidos', 'tipo_negocio', 'etapa_negocio',
     'vistas_pagina_li', 'visitantes_unicos_li', 'seguidores_totales'],
   log: ['momento', 'fuente', 'cliente_id', 'estado', 'filas', 'mensaje'],
-  linkedin_competidores: ['mes', 'cliente_id', 'competidor', 'seguidores_totales', 'nuevos_seguidores', 'publicaciones', 'interacciones'],
+  linkedin_competidores: ['mes', 'cliente_id', 'competidor', 'es_cliente', 'seguidores_totales', 'nuevos_seguidores', 'nuevos_var_pct', 'publicaciones', 'publicaciones_var_pct', 'comentarios', 'comentarios_var_pct', 'reacciones', 'reacciones_var_pct', 'periodo_linkedin', 'capturado'],
   usuarios: ['email', 'nombre', 'rol', 'clientes', 'activo', 'acceso'],
   narrativas: ['clave', 'seccion', 'clientes', 'desde', 'hasta', 'texto', 'autor', 'actualizado']
 };
@@ -1394,35 +1394,61 @@ function scorecardWeb_(usuario, general, secciones) {
 }
 
 /**
- * Competencia de LinkedIn: LinkedIn no la entrega por API, así que se carga a mano cada mes en la
- * pestaña linkedin_competidores (pegando la exportación de LinkedIn › Analytics › Competitors).
- * Por competidor: seguidores al último mes del periodo; nuevos seguidores, publicaciones e
- * interacciones sumados en los meses del periodo. Lo mismo para el periodo de comparación.
+ * Competencia de LinkedIn: LinkedIn no la entrega por API. Una tarea programada lee cada mes
+ * (día 1) la pantalla LinkedIn › Análisis › Competencia de cada cliente y escribe una fila por
+ * página en linkedin_competidores (mes = mes que cierra). Por competidor: seguidores al último mes
+ * del periodo; nuevos seguidores, publicaciones, comentarios y reacciones sumados en el periodo.
+ * Δ%: se calcula contra el periodo de comparación si está en la hoja; si no, y el periodo es un
+ * solo mes comparado con el mes anterior, se usa el Δ% que muestra LinkedIn (vs. 30 días previos).
  */
 function leerCompetidores_(clientes, periodo, comparacion) {
   var sh = hoja_('linkedin_competidores');
   if (sh.getLastRow() < 2) return { filas: [], meses: [] };
   var enc = ENCABEZADOS.linkedin_competidores;
   var datos = sh.getRange(2, 1, sh.getLastRow() - 1, enc.length).getValues();
+  var col = {}; enc.forEach(function (h, i) { col[h] = i; });
+  var METR = ['nuevos', 'publicaciones', 'comentarios', 'reacciones'];
+  var COLS = { nuevos: 'nuevos_seguidores', publicaciones: 'publicaciones', comentarios: 'comentarios', reacciones: 'reacciones' };
+  var COLP = { nuevos: 'nuevos_var_pct', publicaciones: 'publicaciones_var_pct', comentarios: 'comentarios_var_pct', reacciones: 'reacciones_var_pct' };
   var mesDe = function (v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'yyyy-MM') : String(v).trim().slice(0, 7); };
   function resumir(ini, fin) {
     var m0 = ini.slice(0, 7), m1 = fin.slice(0, 7), porComp = {}, meses = {};
     datos.forEach(function (r) {
-      var mes = mesDe(r[0]), cli = String(r[1]).trim(), comp = String(r[2]).trim();
+      var mes = mesDe(r[col.mes]), cli = String(r[col.cliente_id]).trim(), comp = String(r[col.competidor]).trim();
       if (!comp || mes < m0 || mes > m1 || clientes.indexOf(cli) === -1) return;
       meses[mes] = true;
-      var c = porComp[comp] || (porComp[comp] = { competidor: comp, seguidores: '', mesSeg: '', nuevos: 0, publicaciones: 0, interacciones: 0 });
-      if (r[3] !== '' && mes >= c.mesSeg) { c.seguidores = num_(r[3]); c.mesSeg = mes; }
-      c.nuevos += num_(r[4]); c.publicaciones += num_(r[5]); c.interacciones += num_(r[6]);
+      var clave = cli + '|' + comp;
+      var c = porComp[clave] || (porComp[clave] = { competidor: comp, cliente: cli, propio: false, seguidores: '', mesSeg: '',
+        nuevos: 0, publicaciones: 0, comentarios: 0, reacciones: 0, pctLinkedIn: {}, nMeses: 0 });
+      var esCli = r[col.es_cliente];
+      if (esCli === true || /^(true|si|sí|1|x)$/i.test(String(esCli).trim())) c.propio = true;
+      if (r[col.seguidores_totales] !== '' && mes >= c.mesSeg) { c.seguidores = num_(r[col.seguidores_totales]); c.mesSeg = mes; }
+      METR.forEach(function (m) {
+        c[m] += num_(r[col[COLS[m]]]);
+        var p = r[col[COLP[m]]];
+        c.pctLinkedIn[m] = (p === '' || p === null) ? null : num_(p);
+      });
+      c.nMeses++;
     });
     return { porComp: porComp, meses: Object.keys(meses).sort() };
   }
   var act = resumir(periodo.inicio, periodo.fin);
   var prev = comparacion ? resumir(comparacion.inicio, comparacion.fin) : { porComp: {} };
+  // ¿El Δ% de LinkedIn sirve? Solo si el periodo es un mes y se compara con el mes inmediatamente anterior.
+  var mesAnt = function (m) { var y = +m.slice(0, 4), mm = +m.slice(5, 7) - 1; if (mm === 0) { y--; mm = 12; } return y + '-' + ('0' + mm).slice(-2); };
+  var usarLinkedIn = !!comparacion && periodo.inicio.slice(0, 7) === periodo.fin.slice(0, 7) &&
+    comparacion.inicio.slice(0, 7) === comparacion.fin.slice(0, 7) && comparacion.inicio.slice(0, 7) === mesAnt(periodo.inicio.slice(0, 7));
   var filas = Object.keys(act.porComp).map(function (k) {
-    var a = act.porComp[k], p = prev.porComp[k];
-    return { competidor: k, seguidores: a.seguidores, nuevos: a.nuevos, publicaciones: a.publicaciones, interacciones: a.interacciones,
-      seguidoresPrev: p ? p.seguidores : '', nuevosPrev: p ? p.nuevos : '' };
+    var a = act.porComp[k], p = prev.porComp[k], f = { competidor: a.competidor, cliente: a.cliente, propio: a.propio, seguidores: a.seguidores,
+      seguidoresPrev: p ? p.seguidores : '' };
+    METR.forEach(function (m) {
+      f[m] = a[m];
+      var d = null;
+      if (p) d = p[m] ? Math.round((a[m] - p[m]) / p[m] * 1000) / 10 : (a[m] ? null : 0);
+      else if (usarLinkedIn && a.nMeses === 1) d = a.pctLinkedIn[m];
+      f[m + 'Pct'] = d;
+    });
+    return f;
   }).sort(function (x, y) { return (y.seguidores || 0) - (x.seguidores || 0); });
   return { filas: filas, meses: act.meses };
 }
@@ -1549,12 +1575,15 @@ function leerCacheGrande_(clave) {
     return NARRATIVAS_DEMO[k];
   };
   listarConsultas_ = function () { return []; };
-  // Competencia de LinkedIn (en el portal real se pega a mano en la pestaña linkedin_competidores)
+  // Competencia de LinkedIn (en el portal real la carga cada mes una tarea programada en linkedin_competidores)
   leerCompetidores_ = function (clientes, periodo, comparacion) {
-    var base = [['Doctums (demo)', 4301, 42, 12, 860], ['Competidor A', 12850, 95, 20, 2100], ['Competidor B', 7420, 31, 8, 640], ['Competidor C', 3110, 12, 5, 210]];
+    var base = [['Competidor A', 19970, 1200, 73.5, 9, -18.2, 0, -100, 148, -26], ['Competidor B', 114535, 1100, 13, 43, -12.2, 22, -18.5, 1400, -12.8],
+      ['Competidor C', 18489, 313, -12.6, 30, 3.4, 22, 15.8, 645, -16.3], ['Doctums (demo)', 2687, 41, -36.9, 17, 13.3, 20, -9.1, 246, -9.2, true],
+      ['Competidor D', 9412, 30, -50.8, 18, -37.9, 0, -100, 133, -56]];
     return { meses: [periodo.fin.slice(0, 7)], filas: base.map(function (b) {
-      return { competidor: b[0], seguidores: b[1], nuevos: b[2], publicaciones: b[3], interacciones: b[4], seguidoresPrev: b[1] - b[2], nuevosPrev: Math.round(b[2] * 0.9) };
-    }) };
+      return { competidor: b[0], propio: !!b[10], seguidores: b[1], nuevos: b[2], nuevosPct: b[3], publicaciones: b[4], publicacionesPct: b[5],
+        comentarios: b[6], comentariosPct: b[7], reacciones: b[8], reaccionesPct: b[9] };
+    }).sort(function (x, y) { return y.seguidores - x.seguidores; }) };
   };
   var FILAS_DEMO = null;
   leerUnificado_ = function () { if (!FILAS_DEMO) FILAS_DEMO = generarFilas(); return FILAS_DEMO; };

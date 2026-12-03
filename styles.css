@@ -253,3 +253,12 @@ tr.sc-pend td{color:var(--ink400);font-style:italic}
 
 .loading-box{display:flex;flex-direction:column;align-items:center;gap:14px}
 .loading-msg{font-size:14px;font-weight:600;color:var(--v700);min-height:20px}
+
+/* ---------- v7: análisis de competencia de LinkedIn ---------- */
+.comp-head{align-items:flex-end}
+.comp-title{font-family:var(--bfont);font-size:22px;margin:2px 0 0;color:var(--ink900,#15101F)}
+.comp-table td.num{vertical-align:top}
+.comp-table .comp-d{font-weight:500;opacity:.75;font-size:11px}
+.comp-delta{font-size:12px;margin-top:2px}
+.comp-table tr.comp-propio td{background:var(--b2);color:var(--b2-txt)}
+.comp-table tr.comp-propio .comp-delta span{color:var(--b2-txt)}
