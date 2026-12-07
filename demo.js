@@ -1428,11 +1428,12 @@ function leerCompetidores_(clientes, periodo, comparacion) {
   var COLP = { nuevos: 'nuevos_var_pct', publicaciones: 'publicaciones_var_pct', comentarios: 'comentarios_var_pct', reacciones: 'reacciones_var_pct' };
   var mesDe = function (v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'yyyy-MM') : String(v).trim().slice(0, 7); };
   function resumir(ini, fin) {
-    var m0 = ini.slice(0, 7), m1 = fin.slice(0, 7), porComp = {}, meses = {};
+    var m0 = ini.slice(0, 7), m1 = fin.slice(0, 7), porComp = {}, meses = {}, periodos = {};
     datos.forEach(function (r) {
       var mes = mesDe(r[col.mes]), cli = String(r[col.cliente_id]).trim(), comp = String(r[col.competidor]).trim();
       if (!comp || mes < m0 || mes > m1 || clientes.indexOf(cli) === -1) return;
       meses[mes] = true;
+      if (r[col.periodo_linkedin]) periodos[String(r[col.periodo_linkedin]).trim()] = true;
       var clave = cli + '|' + comp;
       var c = porComp[clave] || (porComp[clave] = { competidor: comp, cliente: cli, propio: false, seguidores: '', mesSeg: '',
         nuevos: 0, publicaciones: 0, comentarios: 0, reacciones: 0, pctLinkedIn: {}, nMeses: 0 });
@@ -1446,7 +1447,7 @@ function leerCompetidores_(clientes, periodo, comparacion) {
       });
       c.nMeses++;
     });
-    return { porComp: porComp, meses: Object.keys(meses).sort() };
+    return { porComp: porComp, meses: Object.keys(meses).sort(), periodos: Object.keys(periodos) };
   }
   var act = resumir(periodo.inicio, periodo.fin);
   var prev = comparacion ? resumir(comparacion.inicio, comparacion.fin) : { porComp: {} };
@@ -1466,7 +1467,7 @@ function leerCompetidores_(clientes, periodo, comparacion) {
     });
     return f;
   }).sort(function (x, y) { return (y.seguidores || 0) - (x.seguidores || 0); });
-  return { filas: filas, meses: act.meses };
+  return { filas: filas, meses: act.meses, periodos: act.periodos };
 }
 
 /** CacheService guarda hasta 100 KB por clave: los resultados grandes se parten en trozos. */
@@ -1596,7 +1597,7 @@ function leerCacheGrande_(clave) {
     var base = [['Competidor A', 19970, 1200, 73.5, 9, -18.2, 0, -100, 148, -26], ['Competidor B', 114535, 1100, 13, 43, -12.2, 22, -18.5, 1400, -12.8],
       ['Competidor C', 18489, 313, -12.6, 30, 3.4, 22, 15.8, 645, -16.3], ['Doctums (demo)', 2687, 41, -36.9, 17, 13.3, 20, -9.1, 246, -9.2, true],
       ['Competidor D', 9412, 30, -50.8, 18, -37.9, 0, -100, 133, -56]];
-    return { meses: [periodo.fin.slice(0, 7)], filas: base.map(function (b) {
+    return { meses: [periodo.fin.slice(0, 7)], periodos: ['2 nov 2026 - 1 dic 2026'], filas: base.map(function (b) {
       return { competidor: b[0], propio: !!b[10], seguidores: b[1], nuevos: b[2], nuevosPct: b[3], publicaciones: b[4], publicacionesPct: b[5],
         comentarios: b[6], comentariosPct: b[7], reacciones: b[8], reaccionesPct: b[9] };
     }).sort(function (x, y) { return y.seguidores - x.seguidores; }) };

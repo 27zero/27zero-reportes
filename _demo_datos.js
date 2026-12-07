@@ -102,7 +102,7 @@
     var base = [['Competidor A', 19970, 1200, 73.5, 9, -18.2, 0, -100, 148, -26], ['Competidor B', 114535, 1100, 13, 43, -12.2, 22, -18.5, 1400, -12.8],
       ['Competidor C', 18489, 313, -12.6, 30, 3.4, 22, 15.8, 645, -16.3], ['Doctums (demo)', 2687, 41, -36.9, 17, 13.3, 20, -9.1, 246, -9.2, true],
       ['Competidor D', 9412, 30, -50.8, 18, -37.9, 0, -100, 133, -56]];
-    return { meses: [periodo.fin.slice(0, 7)], filas: base.map(function (b) {
+    return { meses: [periodo.fin.slice(0, 7)], periodos: ['2 nov 2026 - 1 dic 2026'], filas: base.map(function (b) {
       return { competidor: b[0], propio: !!b[10], seguidores: b[1], nuevos: b[2], nuevosPct: b[3], publicaciones: b[4], publicacionesPct: b[5],
         comentarios: b[6], comentariosPct: b[7], reacciones: b[8], reaccionesPct: b[9] };
     }).sort(function (x, y) { return y.seguidores - x.seguidores; }) };
