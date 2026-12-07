@@ -1011,6 +1011,14 @@
     ['reacciones', ['Reacciones', 'Reactions'], true]
   ];
   function textoMeses(c) { return c && c.meses && c.meses.length ? c.meses.join(', ') : ''; }
+  /** Nota de fuente: el periodo exacto que mostraba LinkedIn (se lee los días 2 y 16; la del 16 es provisional). */
+  function textoFuenteComp(c) {
+    var per = c.periodos && c.periodos.length ? c.periodos.join('; ') : '';
+    return L('LinkedIn › Análisis › Competencia · ', 'LinkedIn › Analytics › Competitors · ') +
+      (per ? L('últimos 30 días leídos: ', 'last 30 days read: ') + per : L('últimos 30 días al cierre de ', 'rolling 30 days at the close of ') + textoMeses(c)) +
+      L('. Se actualiza los días 2 (cierre del mes) y 16 (avance). El % compara con los 30 días anteriores, tal como lo reporta LinkedIn.',
+        '. Updated on the 2nd (month close) and the 16th (mid-month). % changes are platform-reported period-over-period.');
+  }
   function pctComp(f, k) { var v = f[k + 'Pct']; return typeof v === 'number' ? v / 100 : ''; }
   function nombreComp(f) { return f.propio ? f.competidor + L(' (tú)', ' (you)') : f.competidor; }
   function deltaCorto(v, metrica) {
@@ -1034,8 +1042,7 @@
       }).join('') + '</tr>';
     }).join('');
     return '<section class="sd">' + cab + '<div class="table-wrap"><table class="comp-table"><thead><tr>' + th + '</tr></thead><tbody>' + cuerpo + '</tbody></table></div>' +
-      '<p class="sd-fuente">' + esc(L('LinkedIn › Análisis › Competencia · últimos 30 días al cierre de ', 'LinkedIn › Analytics › Competitors · rolling 30 days at the close of ') + textoMeses(c) +
-      L('. El % compara con los 30 días anteriores, tal como lo reporta LinkedIn.', '. % changes are platform-reported period-over-period.')) + '</p></section>';
+      '<p class="sd-fuente">' + esc(textoFuenteComp(c)) + '</p></section>';
   }
 
   /** Filas de una tabla de detalle, ordenadas de mayor a menor y sin filas en cero. */
@@ -1535,8 +1542,7 @@
           doc.text(t, x, data.cell.y + data.cell.height / 2, { baseline: 'middle' });
         }
       });
-      textoGris(L('LinkedIn › Análisis › Competencia · últimos 30 días al cierre de ', 'LinkedIn › Analytics › Competitors · rolling 30 days at the close of ') + textoMeses(c) +
-        L('. El % compara con los 30 días anteriores, tal como lo reporta LinkedIn.', '. % changes are platform-reported period-over-period.'), Math.max(doc.lastAutoTable.finalY + 14, H - 60));
+      textoGris(textoFuenteComp(c), Math.max(doc.lastAutoTable.finalY + 14, H - 60));
     }
 
     // Cierre
