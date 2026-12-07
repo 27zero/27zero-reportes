@@ -311,3 +311,7 @@ tr.sc-pend td{color:var(--ink400);font-style:italic}
 .perfil-doctums .comp-table tr.comp-propio td{background:#FDF3D6}
 .perfil-doctums .nar-card{border-radius:4px;border-left-color:#F5C33F}
 .perfil-doctums .res-head h2{font-family:Georgia,serif;font-weight:400}
+
+/* Logo oficial de 27zero (sistema de diseño · assets/logo). Mín. 96 px de ancho; espacio libre ≈ alto del punto. */
+.logo-img{display:block;height:22px;width:auto;margin:5px 6px 5px 0;flex:none}
+.logo-img-lg{height:40px;margin:0 0 28px}

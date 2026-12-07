@@ -10,7 +10,7 @@
   var TODOS = '__todos';
   var COLORES_27 = ['#3E128C', '#E8772A', '#6A2BD9', '#AC8AE3', '#C25A12', '#1C063F', '#CDB8EF', '#F2A36B', '#8E879F'];
   var COLORES = COLORES_27.slice();
-  var MARCA_27 = { principal: '#3E128C', acento: '#E8772A', secundario: '#6A2BD9', fuente: 'Lora', logo: '' };
+  var MARCA_27 = { principal: '#3E128C', acento: '#E8772A', secundario: '#6A2BD9', fuente: 'Lora', logo: 'marcas/27zero.png' };
   var marca = MARCA_27;
 
   /* ---------- Idioma: inglés por defecto; el usuario puede cambiar a español ---------- */
@@ -1464,10 +1464,13 @@
     // Portada
     color('setFillColor', P); doc.rect(0, 0, W, H, 'F'); barraLateral();
     var oscuro = textoSobre(P)[0] > 200;
+    // color de resalte sobre la portada: el secundario si contrasta con el fondo; si no, el acento
+    var lum = function (c) { return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255; };
+    var R = Math.abs(lum(S) - lum(P)) > 0.25 ? S : A;
     if (!ponerLogo(oscuro ? logoBlanco : logo, M, 64, 46)) { fuente(serif, 'bold', 30, textoSobre(P)); doc.text(txtPdf(cliente), M, 100); }
     fuente(serif, 'normal', 40, textoSobre(P)); doc.text(txtPdf(L('Scorecard de marketing', 'Marketing KPI Scorecard')), M, 270);
     fuente('helvetica', 'normal', 12, oscuro ? [200, 200, 200] : INK5); doc.text(txtPdf(textoPeriodo(cfg, res)), M, 300);
-    if (usuario) { fuente('helvetica', 'normal', 11, S); doc.text(txtPdf(L('Preparado por ', 'Prepared by ') + (usuario.nombre || usuario.email)), M, 324); }
+    if (usuario) { fuente('helvetica', 'normal', 11, R); doc.text(txtPdf(L('Preparado por ', 'Prepared by ') + (usuario.nombre || usuario.email)), M, 324); }
     fuente('helvetica', 'normal', 8, oscuro ? [160, 160, 160] : INK4);
     doc.text(txtPdf(L('Uso interno · generado con 27zero Reportes el ', 'Internal · generated with 27zero Reportes on ') +
       new Intl.DateTimeFormat(LOCALE(), { timeZone: TZ, dateStyle: 'long' }).format(new Date())), M, H - 40);
@@ -1542,7 +1545,7 @@
     var lc = oscuro ? logoBlanco : logo;
     if (lc) ponerLogo(lc, W / 2 - 46 * lc.w / lc.h / 2, 150, 46);
     fuente(serif, 'normal', 34, textoSobre(P)); doc.text(txtPdf(L('Gracias', 'Thank you')), W / 2, 280, { align: 'center' });
-    if (usuario) { fuente('helvetica', 'normal', 13, S); doc.text(txtPdf(usuario.nombre || usuario.email), W / 2, 310, { align: 'center' }); }
+    if (usuario) { fuente('helvetica', 'normal', 13, R); doc.text(txtPdf(usuario.nombre || usuario.email), W / 2, 310, { align: 'center' }); }
 
     var slug = function (s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase(); };
     doc.save(slug(clientes) + '_' + L('scorecard-marketing_', 'marketing-scorecard_') + res.periodo.inicio + '_' + res.periodo.fin + '.pdf');
@@ -1659,7 +1662,7 @@
   /** Aplica colores, tipografía y logo del cliente al área del informe (el portal sigue con la marca de 27zero). */
   function aplicarMarca() {
     var c = clienteDeMarca(), m = c && c.marca ? c.marca : {};
-    marca = m.principal ? { principal: m.principal, acento: m.acento || m.principal, secundario: m.secundario || m.acento || m.principal, fuente: m.fuente || '', logo: m.logo || '' } : MARCA_27;
+    marca = m.principal ? { principal: m.principal, acento: m.acento || m.principal, secundario: m.secundario || m.acento || m.principal, fuente: m.fuente || '', logo: m.logo || (c && /^27zero$/i.test(c.id) ? MARCA_27.logo : '') } : MARCA_27;
     var el = $('results');
     el.style.setProperty('--b1', marca.principal);
     el.style.setProperty('--b2', marca.acento);
